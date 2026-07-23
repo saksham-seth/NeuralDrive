@@ -37,40 +37,42 @@ Upload any dashcam video → receive a synchronized four-panel analysis:
 ---
 
 ## Architecture
-Raw Dashcam Video  (any resolution, any aspect ratio)
+
+```text
+Raw Dashcam Video
         │
         ▼
-  Preprocessing  ──  robust centre-crop → 256×512
+Preprocessing
+(centre crop → 256×512)
         │
-        ├──▶  SegFormer-B2  ──────────────────────────▶  Segmentation Map
-        │     (NVIDIA, 80.7% mIoU, frozen)                (19 Cityscapes classes)
+        ├──────────────► SegFormer-B2
+        │                 └─ Semantic Segmentation
         │
-        ├──▶  EfficientNet-B3 + FPN + FCOS  ──────────▶  Detection Boxes
-        │     (custom trained, Kendall multi-task loss)    (8 instance classes)
+        ├──────────────► EfficientNet-B3 + FPN + FCOS
+        │                 └─ Vehicle Detection
         │
-        └──▶  MiDaS-Small  ───────────────────────────▶  Depth Map
-              (Intel, pretrained, frozen)                  (relative, 0=far 1=near)
+        └──────────────► MiDaS-Small
+                          └─ Relative Depth
 
-Segmentation + Detections + Depth
-        │
-        ├──▶  BEV Road Projection  ────────────────────▶  Road Corridor (stable)
-        │     (camera geometry, row-based depth model,     temporally smoothed
-        │      temporal EMA α=0.15)
-        │
-        ├──▶  IoU Tracker + World-Position EMA  ───────▶  Tracked Vehicles
-        │     (α=0.35 on MiDaS depth, α=0.60 on pixels)   (stable positions)
-        │
-        └──▶  Kinematic Trajectory Predictor  ─────────▶  Future Paths
-              (K=5 hypotheses, 6-second horizon)
-
-        │
-        ▼
-  MC Dropout Uncertainty  (T=20 stochastic passes)
-        │
-        ▼
-  Combined 2×2 Dashboard Video  →  HuggingFace Spaces
-
-
+                │
+                ▼
+Segmentation + Detection + Depth
+                │
+                ▼
+BEV Road Projection
+                │
+                ▼
+IoU Tracking + EMA Smoothing
+                │
+                ▼
+Trajectory Prediction
+                │
+                ▼
+MC Dropout Uncertainty
+                │
+                ▼
+2×2 Dashboard Video (Gradio / Hugging Face)
+```
 ---
 
 ## Key Design Decisions
