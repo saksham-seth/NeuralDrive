@@ -8,133 +8,182 @@ from visualization.colors import (
 from data.class_info import CLASS_NAMES
 
 
+# -----------------------------------------------------------------------
+# Segmentation overlay
+# -----------------------------------------------------------------------
+
 def seg_to_rgb(seg_map):
-    """
-    Convert (H, W) int64 class map to (H, W, 3) uint8 colour image.
-    Pixels with value 255 (ignore) become black.
-    """
-    H, W = seg_map.shape
-    rgb  = np.zeros((H, W, 3), dtype=np.uint8)
-    for cls_id in range(len(SEG_COLORS)):
-        rgb[seg_map == cls_id] = SEG_COLORS[cls_id]
+    H, W   = seg_map.shape
+    rgb    = np.zeros((H, W, 3), dtype=np.uint8)
+    for i in range(len(SEG_COLORS)):
+        rgb[seg_map == i] = SEG_COLORS[i]
     return rgb
 
 
-def render_seg_overlay(rgb_frame, seg_map, alpha=0.45):
-    """
-    Blend segmentation colours into the camera frame.
-    alpha controls how strong the overlay is (0 = invisible, 1 = full colour).
-    """
+def render_seg_overlay(frame, seg_map, alpha=0.45):
     seg_rgb = seg_to_rgb(seg_map)
-    blended = cv2.addWeighted(rgb_frame, 1 - alpha, seg_rgb, alpha, 0)
-    return blended
+    return cv2.addWeighted(frame, 1 - alpha, seg_rgb, alpha, 0)
 
 
-def render_uncertainty_overlay(frame, uncertainty_map, threshold=0.25):
-    """
-    Tint pixels red where model uncertainty is above threshold.
-    The intensity of the tint is proportional to the uncertainty value.
-    """
-    if uncertainty_map is None:
-        return frame
+# -----------------------------------------------------------------------
+# Detection boxes
+# -----------------------------------------------------------------------
 
-    out     = frame.copy().astype(np.float32)
-    unc     = np.clip(uncertainty_map, 0, 1)
-    mask    = unc > threshold
-    strength = unc * 0.65   # max 65% red tint
-
-    # Reduce green and blue channels, boost red channel in uncertain areas
-    for c, factor in enumerate([1.4, 0.5, 0.5]):   # R, G, B
-        ch = out[:, :, c]
-        out[:, :, c] = np.where(
-            mask,
-            np.clip(ch * (1 - strength) + (255 if c == 0 else 0) * strength, 0, 255),
-            ch
-        )
-
-    return out.clip(0, 255).astype(np.uint8)
-
-
-def render_detection_boxes(frame, detections, conf_threshold=0.35):
-    """
-    Draw bounding boxes for detected objects.
-    Each box gets the class colour, a label showing class + track ID,
-    and the confidence score.
-    """
-    out = frame.copy()
+def render_detection_boxes(frame, detections):
+    out  = frame.copy()
+    font = cv2.FONT_HERSHEY_SIMPLEX
     for det in detections:
-        if det['confidence'] < conf_threshold:
-            continue
-
         x1, y1, x2, y2 = det['box']
-        cls_id  = det['class_id']
-        color   = DET_BOX_COLORS[cls_id]
-        bgr     = (color[2], color[1], color[0])   # OpenCV uses BGR
+        cls_id = det['class_id']
+        color = tuple(int(v) for v in DET_BOX_COLORS[cls_id])
 
-        # Box outline
-        cv2.rectangle(out, (x1, y1), (x2, y2), bgr, 1)
+        cv2.rectangle(out, (x1, y1), (x2, y2), color, 1, cv2.LINE_AA)
 
-        # Label text
-        tid   = det.get('track_id', '?')
-        label = f"{det['class_name']} #{tid}"
-        conf  = f"{det['confidence']:.2f}"
-
-        font       = cv2.FONT_HERSHEY_SIMPLEX
-        font_scale = 0.32
-        thickness  = 1
-
-        (tw, th), _ = cv2.getTextSize(label, font, font_scale, thickness)
-
-        # Filled background rectangle for label
+        label = f"{det['class_name']} #{det.get('track_id','')}"
+        (tw, th), _ = cv2.getTextSize(label, font, 0.32, 1)
         label_y = max(y1 - 2, th + 4)
-        cv2.rectangle(out, (x1, label_y - th - 3), (x1 + tw + 4, label_y + 1), bgr, -1)
-        cv2.putText(out, label, (x1 + 2, label_y - 1), font, font_scale, (255, 255, 255), thickness)
-
+        cv2.rectangle(out, (x1, label_y - th - 3), (x1 + tw + 4, label_y + 1), color, -1)
+        cv2.putText(out, label, (x1 + 2, label_y - 1),
+                    font, 0.32, (255, 255, 255), 1, cv2.LINE_AA)
     return out
 
 
-def _risk_color(risk_score):
-    if risk_score < RISK_LOW_THRESH:
+# -----------------------------------------------------------------------
+# Following distance — displayed below each vehicle box
+# -----------------------------------------------------------------------
+
+def render_following_distance(frame, detections):
+    """
+    Shows distance in metres below each vehicle.
+    Green > 20m (safe), Orange 10-20m (caution), Red < 10m (danger).
+    This is the most immediately understandable safety metric for non-tech viewers.
+    """
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    for det in detections:
+        if det.get('class_name') not in ('car', 'truck', 'bus', 'motorcycle'):
+            continue
+        wz = det.get('world_z', 999)
+        if wz > 55 or wz < 2:
+            continue
+
+        x1, y1, x2, y2 = det['box']
+        cx = (x1 + x2) // 2
+        text = f"{wz:.0f}m"
+
+        if wz > 20:
+            color = (50, 220, 50)
+        elif wz > 10:
+            color = (255, 165, 0)
+        else:
+            color = (255, 50, 50)
+
+        rgb = tuple(int(v) for v in color)
+
+        (tw, th), _ = cv2.getTextSize(text, font, 0.42, 1)
+        tx = cx - tw // 2
+        ty = y2 + th + 6
+        if ty < frame.shape[0] - 2:
+            cv2.rectangle(frame, (tx - 2, y2 + 2), (tx + tw + 2, ty + 2), (0, 0, 0), -1)
+            cv2.putText(frame, text, (tx, ty), font, 0.42, rgb, 1, cv2.LINE_AA)
+    return frame
+
+
+# -----------------------------------------------------------------------
+# Velocity indicator — shows closing/pulling away above each vehicle
+# -----------------------------------------------------------------------
+
+def render_velocity_labels(frame, detections):
+    """
+    Shows approach direction above boxes that have meaningful relative motion.
+    Only shown when there is clear approach or departure (threshold avoids
+    showing noise from stationary cars as 'moving').
+    """
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    THRESHOLD = 0.6  # world_z units per frame — empirically noise level
+
+    for det in detections:
+        vel = det.get('velocity', 0.0)
+        if abs(vel) < THRESHOLD:
+            continue
+
+        x1, y1, x2, y2 = det['box']
+        if vel < -THRESHOLD:
+            text  = "<< closing"
+            color = (255, 100, 80)
+        else:
+            text  = ">> away"
+            color = (80, 220, 80)
+
+        color = tuple(int(v) for v in color)
+        cv2.putText(frame, text, (x1, max(y1 - 16, 8)),
+                    font, 0.28, color, 1, cv2.LINE_AA)
+    return frame
+
+
+# -----------------------------------------------------------------------
+# Lane position indicator
+# -----------------------------------------------------------------------
+
+def render_lane_indicator(frame, lane_status):
+    """Small badge in the top-right showing lane alignment."""
+    if lane_status in ('NO LANE DATA', None):
+        return frame
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    H, W = frame.shape[:2]
+
+    color = {
+        'LANE CENTERED':  (50, 210, 50),
+        'DRIFTING LEFT':  (255, 140, 0),
+        'DRIFTING RIGHT': (255, 140, 0),
+    }.get(lane_status, (150, 150, 150))
+    rgb = tuple(int(v) for v in color)
+
+    (tw, th), _ = cv2.getTextSize(lane_status, font, 0.30, 1)
+    x = W - tw - 10
+    y = 26
+    cv2.rectangle(frame, (x - 4, y - th - 4), (x + tw + 4, y + 2), (0, 0, 0), -1)
+    cv2.putText(frame, lane_status, (x, y - 1), font, 0.30, rgb, 1, cv2.LINE_AA)
+    return frame
+
+
+# -----------------------------------------------------------------------
+# Risk badge — MOVED to bottom-center to avoid Gradio camera icon overlap
+# -----------------------------------------------------------------------
+
+def _risk_color(risk):
+    if risk < RISK_LOW_THRESH:
         return RISK_LOW_COLOR
-    if risk_score < RISK_HIGH_THRESH:
+    if risk < RISK_HIGH_THRESH:
         return RISK_MED_COLOR
     return RISK_HIGH_COLOR
 
 
-def render_risk_badge(frame, risk_score, scenario='URBAN'):
-    """
-    Overlay a small risk score indicator and scenario tag on the frame.
-    Top-left: risk percentage with colour coding.
-    Top-right: scenario tag.
-    """
-    out   = frame.copy()
-    color = _risk_color(risk_score)
-    bgr   = (color[2], color[1], color[0])
+def render_risk_badge(frame, risk_score):
+    H, W = frame.shape[:2]
+    color = tuple(int(v) for v in _risk_color(risk_score))
+
     font  = cv2.FONT_HERSHEY_SIMPLEX
 
-    # Risk score
-    risk_text = f"RISK  {risk_score:.0f}%"
-    cv2.rectangle(out, (4, 4), (115, 24), (20, 20, 20), -1)
-    cv2.putText(out, risk_text, (8, 19), font, 0.45, bgr, 1)
+    text = f"RISK  {risk_score:.0f}%"
+    (tw, th), _ = cv2.getTextSize(text, font, 0.52, 1)
 
-    # Scenario tag (top right)
-    (tw, _), _ = cv2.getTextSize(scenario, font, 0.38, 1)
-    W = out.shape[1]
-    cv2.rectangle(out, (W - tw - 12, 4), (W - 4, 24), (20, 20, 20), -1)
-    cv2.putText(out, scenario, (W - tw - 8, 19), font, 0.38, (200, 200, 200), 1)
+    x = (W - tw) // 2 - 8
+    y = H - 10
+    cv2.rectangle(frame, (x - 4, y - th - 6), (x + tw + 12, y + 4), (5, 5, 15), -1)
+    cv2.putText(frame, text, (x + 4, y - 2), font, 0.52, color, 1, cv2.LINE_AA)
+    return frame
 
-    return out
 
+# -----------------------------------------------------------------------
+# Scenario tag — top-left
+# -----------------------------------------------------------------------
 
 def detect_scenario(seg_map):
-    """
-    Infer the rough driving scenario from the segmentation map.
-    Simple heuristic: sky ratio, road ratio, person count.
-    """
-    total   = seg_map.size
-    road    = (seg_map == 0).sum() / total
-    sky     = (seg_map == 10).sum() / total
-    persons = (seg_map == 11).sum()
+    total    = seg_map.size
+    road     = (seg_map == 0).sum() / total
+    sky      = (seg_map == 10).sum() / total
+    persons  = (seg_map == 11).sum()
 
     if sky < 0.04:
         return "LOW LIGHT"
@@ -145,33 +194,80 @@ def detect_scenario(seg_map):
     return "URBAN"
 
 
-def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
-                         risk_score,
-                         show_seg=True,
-                         show_det=True,
-                         show_unc=False,
-                         seg_alpha=0.45,
-                         conf_threshold=0.35):
+def render_scenario_tag(frame, scenario):
+    H, W = frame.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    (tw, th), _ = cv2.getTextSize(scenario, font, 0.38, 1)
+    cv2.rectangle(frame, (4, 4), (tw + 14, th + 12), (10, 10, 20), -1)
+    cv2.putText(frame, scenario, (8, th + 7), font, 0.38, (200, 200, 200), 1, cv2.LINE_AA)
+    return frame
+
+
+# -----------------------------------------------------------------------
+# Color legend strip — shows what the segmentation colors mean
+# -----------------------------------------------------------------------
+
+def render_legend_strip(frame, seg_map):
     """
-    Compose the full annotated camera frame.
-    All overlays are applied in order:
-    1. Segmentation (lowest layer)
-    2. Uncertainty heatmap
-    3. Detection boxes (on top so they are always readable)
-    4. Risk badge and scenario tag
+    Shows a small color-coded legend for the 5 most common classes in this frame.
+    Makes the segmentation immediately readable to non-technical viewers.
+    """
+    H, W  = frame.shape[:2]
+    valid = seg_map[seg_map < len(CLASS_NAMES)]
+    if valid.size == 0:
+        return frame
+
+    unique, counts = np.unique(valid, return_counts=True)
+    top_idx        = np.argsort(counts)[::-1][:5]
+    top_classes    = unique[top_idx]
+
+    font  = cv2.FONT_HERSHEY_SIMPLEX
+    y     = H - 36
+    x     = 6
+    for cls_id in top_classes:
+        if cls_id >= len(CLASS_NAMES):
+            continue
+        from visualization.colors import SEG_COLORS
+        color = tuple(int(v) for v in SEG_COLORS[cls_id])
+        name = CLASS_NAMES[cls_id][:5]
+
+        cv2.rectangle(frame, (x, y), (x + 9, y + 9), color, -1)
+        cv2.putText(frame, name, (x + 11, y + 8),
+                    font, 0.26, (180, 180, 180), 1, cv2.LINE_AA)
+        x += 11 + len(name) * 5 + 8
+        if x > W - 55:
+            break
+    return frame
+
+
+# -----------------------------------------------------------------------
+# Main composition function
+# -----------------------------------------------------------------------
+
+def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
+                         risk_score, lane_status=None,
+                         show_seg=True, seg_alpha=0.45):
+    """
+    Compose the annotated camera frame.
+    Controls have been removed from the public API — the frame always shows
+    the full set of overlays. Simplification prevents user confusion.
     """
     frame = rgb.copy()
 
     if show_seg:
         frame = render_seg_overlay(frame, seg_map, alpha=seg_alpha)
 
-    if show_unc and uncertainty_map is not None:
-        frame = render_uncertainty_overlay(frame, uncertainty_map)
-
-    if show_det:
-        frame = render_detection_boxes(frame, detections, conf_threshold)
+    frame = render_detection_boxes(frame, detections)
+    frame = render_following_distance(frame, detections)
+    frame = render_velocity_labels(frame, detections)
 
     scenario = detect_scenario(seg_map)
-    frame    = render_risk_badge(frame, risk_score, scenario)
+    frame    = render_scenario_tag(frame, scenario)
+
+    if lane_status and lane_status != 'NO LANE DATA':
+        frame = render_lane_indicator(frame, lane_status)
+
+    frame = render_legend_strip(frame, seg_map)
+    frame = render_risk_badge(frame, risk_score)
 
     return frame

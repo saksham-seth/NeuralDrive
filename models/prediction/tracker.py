@@ -3,145 +3,148 @@ import numpy as np
 
 class IoUTracker:
     """
-    Greedy IoU-based multi-object tracker.
-
-    Takes one frame of detections at a time, matches them to existing tracks
-    using bounding box overlap, and maintains a history of positions in world
-    space for trajectory prediction.
+    IoU-based tracker with EMA smoothing on both pixel boxes and world positions.
     """
 
-    def __init__(self, iou_threshold=0.3, max_age=8):
-        """
-        iou_threshold : minimum IoU to consider two boxes the same object
-        max_age       : frames a track can go unmatched before being deleted
-        """
+    def __init__(self, iou_threshold=0.3, max_age=15):   # max_age raised 8->15
         self.iou_threshold = iou_threshold
         self.max_age       = max_age
-        self.tracks        = {}    # track_id -> track dict
+        self.tracks        = {}
         self.next_id       = 0
         self.frame_idx     = 0
+        self._box_alpha    = 0.60    # pixel box EMA
+        self._world_alpha  = 0.35    # world position EMA — more conservative
+        # 0.35 means only 35% of each new MiDaS depth reading is trusted.
+        # Prevents single-frame depth noise from moving a 30m car to 15m.
 
     def reset(self):
-        """Call this when starting to process a new video."""
         self.tracks    = {}
         self.next_id   = 0
         self.frame_idx = 0
 
     @staticmethod
-    def _iou(box_a, box_b):
-        """
-        Compute IoU (intersection over union) between two boxes.
-        box format: [x1, y1, x2, y2]
-        """
-        ix1    = max(box_a[0], box_b[0])
-        iy1    = max(box_a[1], box_b[1])
-        ix2    = min(box_a[2], box_b[2])
-        iy2    = min(box_a[3], box_b[3])
-        inter  = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
-        if inter == 0.0:
+    def _iou(a, b):
+        ix1 = max(a[0], b[0]); iy1 = max(a[1], b[1])
+        ix2 = min(a[2], b[2]); iy2 = min(a[3], b[3])
+        inter = max(0.0, ix2-ix1) * max(0.0, iy2-iy1)
+        if inter == 0:
             return 0.0
-        area_a = (box_a[2] - box_a[0]) * (box_a[3] - box_a[1])
-        area_b = (box_b[2] - box_b[0]) * (box_b[3] - box_b[1])
-        return inter / (area_a + area_b - inter + 1e-7)
+        aa = (a[2]-a[0]) * (a[3]-a[1])
+        ab = (b[2]-b[0]) * (b[3]-b[1])
+        return inter / (aa + ab - inter + 1e-7)
 
     def update(self, detections):
-        """
-        Process one frame of detections and return them with track IDs.
-
-        detections : list of dicts, each with:
-            'box'        : [x1, y1, x2, y2] in image pixels
-            'class_id'   : int (0-7 detection class)
-            'confidence' : float
-            'world_x'    : float (lateral world position in metres, from BEV projector)
-            'world_z'    : float (forward world position in metres)
-
-        Returns: same list of dicts with 'track_id' added to each.
-        """
         self.frame_idx += 1
-        active_ids = list(self.tracks.keys())
+        active = list(self.tracks.keys())
 
-        if not active_ids or not detections:
-            # Nothing to match; create a new track for every detection
+        if not active or not detections:
             result = []
             for det in detections:
-                tid = self._create_track(det)
+                tid = self._new_track(det)
                 result.append({**det, 'track_id': tid})
-            self._age_out_tracks()
+            self._expire()
             return result
 
-        # Build IoU matrix: rows = new detections, cols = active tracks
-        iou_matrix = np.zeros((len(detections), len(active_ids)), dtype=np.float32)
-        for i, det in enumerate(detections):
-            for j, tid in enumerate(active_ids):
-                iou_matrix[i, j] = self._iou(det['box'], self.tracks[tid]['last_box'])
+        iou_mat = np.array([
+            [self._iou(det['box'], self.tracks[tid]['last_box'])
+             for tid in active]
+            for det in detections
+        ], dtype=np.float32)
 
-        # Greedy matching: pick the highest-IoU pair repeatedly
-        matched_det_idx   = set()
-        matched_track_idx = set()
-        matches           = []
-
-        working = iou_matrix.copy()
+        matched_d, matched_t = set(), set()
+        matches = []
+        work = iou_mat.copy()
         while True:
-            best_val = working.max()
-            if best_val < self.iou_threshold:
+            best = work.max()
+            if best < self.iou_threshold:
                 break
-            di, ti = np.unravel_index(working.argmax(), working.shape)
+            di, ti = np.unravel_index(work.argmax(), work.shape)
             matches.append((di, ti))
-            matched_det_idx.add(di)
-            matched_track_idx.add(ti)
-            working[di, :] = -1.0   # this detection is used
-            working[:, ti] = -1.0   # this track is used
+            matched_d.add(di); matched_t.add(ti)
+            work[di, :] = -1; work[:, ti] = -1
 
         result = []
-
-        # Update matched tracks
         for di, ti in matches:
             det = detections[di]
-            tid = active_ids[ti]
+            tid = active[ti]
             self._update_track(tid, det)
             result.append({**det, 'track_id': tid})
 
-        # New tracks for unmatched detections
         for i, det in enumerate(detections):
-            if i not in matched_det_idx:
-                tid = self._create_track(det)
+            if i not in matched_d:
+                tid = self._new_track(det)
                 result.append({**det, 'track_id': tid})
 
-        # Remove stale tracks
-        self._age_out_tracks()
-
+        self._expire()
         return result
 
     def get_history(self, track_id, max_len=20):
-        """
-        Return the list of past world (x, z) positions for a track.
-        Used by TrajectoryPredictor.
-        """
         if track_id not in self.tracks:
             return []
         return self.tracks[track_id]['history'][-max_len:]
 
-    def _create_track(self, det):
+    def get_velocity(self, track_id):
+        if track_id not in self.tracks:
+            return 0.0
+        history = self.tracks[track_id]['history']
+        if len(history) < 8:
+            return 0.0
+        recent_z = [pos[1] for pos in history[-12:]]
+        return float(np.diff(recent_z).mean())
+
+    def _new_track(self, det):
         tid = self.next_id
         self.next_id += 1
+        wx = det.get('world_x', 0.0)
+        wz = det.get('world_z', 20.0)
         self.tracks[tid] = {
             'last_box':  det['box'],
             'class_id':  det['class_id'],
             'last_seen': self.frame_idx,
-            'history':   [(det['world_x'], det['world_z'])],
+            'world_x':   wx,
+            'world_z':   wz,
+            'history':   [(wx, wz)],
         }
         return tid
 
     def _update_track(self, tid, det):
         t = self.tracks[tid]
-        t['last_box']  = det['box']
+
+        # ── Pixel box EMA ──────────────────────────────────────────────
+        a        = self._box_alpha
+        old_box  = t['last_box']
+        new_box  = det['box']
+        smoothed = [int(round(a * n + (1-a) * o))
+                    for n, o in zip(new_box, old_box)]
+        det['box']    = smoothed
+        t['last_box'] = smoothed
+
+        # ── World position EMA ─────────────────────────────────────────
+        # Smooth the MiDaS-derived world position.
+        # alpha=0.35 is deliberately conservative: we trust the new depth
+        # only 35% and rely 65% on the accumulated history.
+        # This prevents a single noisy frame from jumping the car 15 metres.
+        wa  = self._world_alpha
+        new_wx = det.get('world_x', t['world_x'])
+        new_wz = det.get('world_z', t['world_z'])
+
+        smooth_wx = wa * new_wx + (1.0 - wa) * t['world_x']
+        smooth_wz = wa * new_wz + (1.0 - wa) * t['world_z']
+
+        t['world_x'] = smooth_wx
+        t['world_z'] = smooth_wz
+
+        # Push smoothed values back so the rest of the pipeline uses them
+        det['world_x'] = smooth_wx
+        det['world_z'] = smooth_wz
+
         t['last_seen'] = self.frame_idx
-        t['history'].append((det['world_x'], det['world_z']))
+        t['history'].append((smooth_wx, smooth_wz))
         if len(t['history']) > 30:
             t['history'] = t['history'][-30:]
 
-    def _age_out_tracks(self):
+    def _expire(self):
         dead = [tid for tid, t in self.tracks.items()
-                if (self.frame_idx - t['last_seen']) > self.max_age]
+                if self.frame_idx - t['last_seen'] > self.max_age]
         for tid in dead:
             del self.tracks[tid]

@@ -1,0 +1,65 @@
+import os, sys
+os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np
+import torch
+
+from inference.engine import DriveEngine, _preprocess, _compute_risk
+
+def run():
+    print("=== Step 12 Tests ===\n")
+
+    # 1. Aspect ratio preprocessing
+    print("1. Preprocessing aspect ratio tests")
+    # Portrait 9:16 (phone in vertical)
+    portrait = np.random.randint(0, 255, (1920, 1080, 3), dtype=np.uint8)
+    t, r = _preprocess(portrait)
+    assert t.shape == (1, 3, 256, 512), f"Portrait -> wrong shape: {t.shape}"
+    print(f"   Portrait 1920x1080 -> model input: {list(t.shape)} OK")
+
+    # Landscape 16:9 (standard dashcam)
+    landscape = np.random.randint(0, 255, (1080, 1920, 3), dtype=np.uint8)
+    t, r = _preprocess(landscape)
+    assert t.shape == (1, 3, 256, 512), f"Landscape -> wrong shape: {t.shape}"
+    print(f"   Landscape 1080x1920 -> model input: {list(t.shape)} OK")
+
+    # 4:3 GoPro
+    gopro = np.random.randint(0, 255, (2160, 2880, 3), dtype=np.uint8)
+    t, r = _preprocess(gopro)
+    assert t.shape == (1, 3, 256, 512), f"GoPro -> wrong shape: {t.shape}"
+    print(f"   4:3 2880x2160 -> model input: {list(t.shape)} OK")
+
+    # 2. Risk score calibration
+    print("\n2. Risk score calibration")
+    # Clear highway: no objects, low uncertainty
+    clear = _compute_risk(None, [])
+    print(f"   No objects, no uncertainty: {clear:.1f}% (expected < 5)")
+    assert clear < 5, f"Empty road risk too high: {clear}"
+
+    # Mock close vehicle
+    close_det = [{'world_x': 0.5, 'world_z': 8.0, 'class_name': 'car'}]
+    dangerous = _compute_risk(None, close_det)
+    print(f"   Car at 8m: {dangerous:.1f}% (expected > 20)")
+    assert dangerous > 20, f"Close car risk too low: {dangerous}"
+
+    print("\n3. Tracker EMA smoothing")
+    from models.prediction.tracker import IoUTracker
+    tracker = IoUTracker()
+    # Two frames: box moves 10px right
+    det1 = {'box': [100, 50, 200, 150], 'class_id': 2, 'class_name': 'car',
+             'confidence': 0.8, 'world_x': 0.0, 'world_z': 20.0}
+    det2 = {'box': [110, 50, 210, 150], 'class_id': 2, 'class_name': 'car',
+             'confidence': 0.8, 'world_x': 0.0, 'world_z': 19.5}
+    r1 = tracker.update([det1])
+    r2 = tracker.update([det2])
+    # EMA: 0.6*110 + 0.4*100 = 106, not raw 110
+    smoothed_x1 = r2[0]['box'][0]
+    print(f"   Box moved from x1=100 to 110. Smoothed x1={smoothed_x1} (expected ~106, raw would be 110)")
+    assert smoothed_x1 < 110, "EMA smoothing not working"
+
+    print("\n=== Step 12 passed ===")
+    print("Run 'python demo/app.py' to test the full demo.")
+
+if __name__ == "__main__":
+    run()

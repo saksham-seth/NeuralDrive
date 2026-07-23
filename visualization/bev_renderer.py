@@ -2,6 +2,10 @@ import cv2
 import numpy as np
 from visualization.colors import TRAJ_COLORS, DET_BOX_COLORS, BEV_BG_COLOR
 
+from models.bev.clean_bev import CleanBEVRenderer
+
+_renderer = CleanBEVRenderer()
+
 
 def _world_to_bev(world_x, world_z, bev):
     """
@@ -158,22 +162,14 @@ def add_trajectories(canvas, trajectories, bev):
 
     return canvas
 
-
-def render_bev_frame(bev_rgb, trajectories, bev):
+def render_bev_frame(seg_map, detections, trajectories):
     """
-    Compose the full BEV frame.
+    Render the clean radar-style BEV frame.
 
-    bev_rgb      : (grid_h, grid_w, 3) uint8 — semantic BEV from BEVProjector.to_rgb()
-    trajectories : dict {track_id: [K arrays (T, 2)]}
-    bev          : BEVProjector instance (for coordinate conversion)
+    Parameters come directly from the engine result dict.
+    No longer takes bev_rgb or bev_projector — the clean BEV
+    builds the canvas from scratch using segmentation and detections.
 
-    Returns: (grid_h, grid_w, 3) uint8 RGB image
+    Returns: (480, 480, 3) uint8 RGB image.
     """
-    canvas = bev_rgb.copy()
-
-    canvas = add_range_rings(canvas, bev)
-    canvas = add_trajectories(canvas, trajectories, bev)
-    canvas = add_vehicle_markers(canvas, [], bev)  # vehicle markers overlaid by detection step
-    canvas = add_ego_vehicle(canvas, bev)
-
-    return canvas
+    return _renderer.render(seg_map, detections, trajectories)

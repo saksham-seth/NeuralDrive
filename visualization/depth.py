@@ -1,53 +1,61 @@
 import numpy as np
-import matplotlib.cm as cm
-import matplotlib 
+import cv2
+import matplotlib
 
-# Load once at import time (cheap: just a lookup table)
-_TURBO = matplotlib.colormaps['turbo']
+_TURBO = matplotlib.colormaps["turbo"]
 
 
 def render_depth_frame(depth_map):
     """
-    Colourize a depth map using the turbo colormap.
-
-    depth_map : (H, W) float32, values in [0, 1]
-                1.0 = closest to camera, 0.0 = farthest
-
-    Turbo: low values -> blue, high values -> red.
-    Since 1.0=near, near objects appear warm (red/yellow),
-    far objects appear cool (blue). This is the standard convention.
-
-    Returns: (H, W, 3) uint8 RGB image
+    Turbo colormap: 1.0 (near) = warm red, 0.0 (far) = cool blue.
+    Adds a gradient legend strip at the bottom so any viewer knows
+    what the colors mean without reading documentation.
     """
-    # Turbo colormap goes blue->green->yellow->red as value goes 0->1.
-    # With our convention (1=near), near objects are red which is intuitive.
-    rgba = _TURBO(np.clip(depth_map, 0.0, 1.0))   # (H, W, 4) float64
-    rgb  = (rgba[:, :, :3] * 255).astype(np.uint8)
+    rgba  = _TURBO(np.clip(depth_map, 0.0, 1.0))
+    rgb   = (rgba[:, :, :3] * 255).astype(np.uint8)
+    rgb   = _add_depth_legend(rgb)
     return rgb
+
+
+def _add_depth_legend(frame):
+    """Add 'CLOSE [warm] --- FAR [cool]' bar at the bottom."""
+    H, W  = frame.shape[:2]
+    bar_h = 12
+    bar_y = H - bar_h - 1
+
+    # Gradient bar: left=near (red), right=far (blue)
+    for x in range(W):
+        t   = 1.0 - x / W  # 1.0 at left (near), 0.0 at right (far)
+        rgba = _TURBO(t)
+        bgr  = (int(rgba[2]*255), int(rgba[1]*255), int(rgba[0]*255))
+        cv2.line(frame, (x, bar_y), (x, H - 2), bgr, 1)
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    cv2.putText(frame, "CLOSE", (4, H - 2), font, 0.28, (255, 255, 255), 1)
+    cv2.putText(frame, "FAR", (W - 30, H - 2), font, 0.28, (255, 255, 255), 1)
+    return frame
 
 
 def render_uncertainty_frame(uncertainty_map):
     """
-    Colourize an uncertainty map as a red-yellow heatmap.
-
-    uncertainty_map : (H, W) float32 in [0, 1], or None
-
-    High uncertainty = bright red.
-    Low uncertainty  = dark background.
-
-    Returns: (H, W, 3) uint8 RGB image
+    Red-orange heatmap: bright = model is uncertain here.
+    Uncertainty is highest at class boundaries and unusual scene elements.
+    Adds a legend so the visualization explains itself.
     """
     if uncertainty_map is None:
-        # Return a placeholder dark frame
         return np.zeros((256, 512, 3), dtype=np.uint8)
 
     u   = np.clip(uncertainty_map, 0.0, 1.0)
     rgb = np.zeros((*u.shape, 3), dtype=np.uint8)
-
-    # Red channel: scales with uncertainty
     rgb[:, :, 0] = (u * 255).astype(np.uint8)
-    # Green channel: adds yellow tinge in low-uncertainty areas
-    rgb[:, :, 1] = ((1 - u) * u * 180).astype(np.uint8)
-    # Blue: stays low
+    rgb[:, :, 1] = ((1 - u) * u * 160).astype(np.uint8)
 
+    # Gaussian blur makes the uncertainty map look smoother and more interpretable
+    rgb = cv2.GaussianBlur(rgb, (5, 5), 0)
+
+    # Legend
+    H, W = rgb.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    cv2.putText(rgb, "CERTAIN", (4, H - 4), font, 0.28, (120, 120, 120), 1)
+    cv2.putText(rgb, "UNCERTAIN", (W - 70, H - 4), font, 0.28, (255, 80, 50), 1)
     return rgb
