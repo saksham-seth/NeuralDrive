@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (101 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (106 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -38,8 +38,16 @@ architecture changes. The audit, research survey and plan live in
   confusion matrix; COCO AP with 101-point interpolation). Cityscapes is not
   downloaded yet (needs `leftImg8bit/`, `gtFine/`, `camera/` under `data/cityscapes`).
 - Distance: `scripts/evaluate_kitti.py --root data/kitti` -> `results/phase2/`
-  (helpers in `evaluation/kitti.py`; needs `training/{image_2,label_2,calib}`;
-  not downloaded yet). GT = distance to the nearest bottom corner of the 3D box,
+  (helpers in `evaluation/kitti.py`). `training/{label_2,calib}` run every
+  GT-box mode; without `image_2` the image size per calibration group is read
+  off the label boxes (`image_sizes_from_labels`); only the `detected` mode
+  needs the 12 GB images (not downloaded). Labels + calibration are in
+  `data/kitti/` (git-ignored, as is `data/cityscapes/`). Modes: `oracle` =
+  true f + per-set-up road plane fitted to the 3D labels; `level` = true f,
+  1.65 m, horizon at the principal point (NOT the floor: KITTI cameras are
+  tilted -1.1..+0.3 deg vs the road); `prior*`/`truefov*` = 90 deg / true FOV
+  with none, horizon-only or joint self-calibration, one estimator per
+  calibration group (recording day), as the demo calibrates per video. GT = distance to the nearest bottom corner of the 3D box,
   which is what box-bottom ranging measures. Verified on synthetic KITTI:
   oracle mode recovers it exactly.
 - Tracking proxies (no GT): `scripts/tracking_report.py` -> `results/tracking/`.
@@ -147,7 +155,7 @@ writes output with linear cross-fades between processed frames.
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`.
 - `evaluation/`: `metrics.py` (mIoU, COCO AP), `kitti.py` (label/calib
   parsing, nearest-corner GT, crop mapping, range-error summary).
-- `tests/` is pytest (101 tests: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (106 tests: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_engine_helpers`, plus
   `test_api` and `test_event_detector` for the platform). `scripts/test_*.py`
   are manual smoke scripts.
@@ -167,8 +175,11 @@ writes output with linear cross-fades between processed frames.
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near range breaks the model (the hood
   hides close cars' wheels: NIS ~100 under 20 m); don't tune noise on it.
-- The on-screen range sigma covers box noise only, not camera-prior error
-  (on synthetic KITTI with the FOV prior, 1-sigma coverage is ~1%).
+- The on-screen range sigma covers box noise only, not calibration or road
+  shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
+  prior. KITTI headline (GT boxes): true FOV + self-cal 4.5/5.4/8.8/14.4%
+  median by range bin, equal to the road-plane oracle; the 90 deg prior adds
+  a constant -13%.
 - Big binaries are committed to git (clips 95 MB, checkpoint 57 MB).
 - Sample clips: vid1 3840x2160@30, vid2 1920x1080@23.98, vid3 1920x1080@29.97
   (vid2/vid3 show the ego hood: the detector's ego filter drops its box, but

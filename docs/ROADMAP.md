@@ -286,6 +286,27 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Range noise model fitted for filter consistency (mean NIS ~2 on vid1/vid3).
 >   The errors are heavy-tailed; KITTI will say whether the ranges are right.
 
+> KITTI measured (2026-12-21), ground-truth boxes, 13,749 vehicles, labels +
+> calibration only (the 12 GB images download at ~0.5 Mbit/s; image sizes are
+> read off the label boxes). `results/phase2/kitti_training.md`:
+> - True FOV + self-calibration: median 4.5 / 5.4 / 8.8 / 14.4% (0-10 / 10-20
+>   / 20-40 / 40+ m), bias ~+1%. An oracle with the road plane fitted to the
+>   3D labels: 4.6 / 5.6 / 8.4 / 13.5%. Self-calibration is at the floor of
+>   flat-road ranging; it recovers each camera's road plane within 0.6-1.6 px
+>   and 2-10 cm.
+> - 90 deg FOV guess + self-calibration (the demo): a constant -13% scale.
+> - Horizon-only calibration: -24% near to +3% far. Confirms the synthetic
+>   finding that motivated the joint fit.
+> - KITTI's cameras are tilted -1.1 to +0.3 deg against the road per
+>   recording day: the evaluation needed one estimator per camera set-up (the
+>   first run shared one), and a "level" true calibration is worse than
+>   self-calibration.
+> - Pedestrians ranged +4% long: feet ~0.2 m above the road plane (pavements).
+> - The displayed sigma covers 31% at 1 sigma even under the oracle (box noise
+>   only). Phase 3 input.
+> - Still open: the detected-box number (needs the images); an FOV estimate
+>   (the remaining -13%).
+
 - **KITTI evaluation** (object split: images, labels, calibration, about
   12 GB; the labels contain each object's true 3D position). Script ready:
   - Run with **ground-truth boxes**, which isolates the geometry, and with
@@ -295,8 +316,11 @@ That's about 2-3 months part-time. Applications are due around December 2027.
     model (Depth Pro) sampled at the box.
 - ~~Per-track **Kalman filter** on range and range rate.~~ Done.
 - Vote for the horizon per track, not per detection.
-- Calibration uncertainty in the displayed sigma: the FOV prior's scale
-  error is not in `range_sigma` (synthetic KITTI: ~1% within 1 sigma).
+- Calibration uncertainty in the displayed sigma: `range_sigma` models box
+  noise only (KITTI: 31% within 1 sigma under the oracle, 14% with the FOV
+  guess).
+- Focal length is the error left after self-calibration (-13% on KITTI).
+  Options: a FOV field in the demo, or an estimate from vanishing points.
 - Optional: scale-change TTC (`dt / (s - 1)`), which needs no calibration.
 
 **Phase 3: collision warnings with honest uncertainty (2 weeks)**
@@ -339,10 +363,9 @@ NVIDIA non-commercial.
 
 1. **Phase 0 numbers:** once Cityscapes is extracted into `data/cityscapes/`,
    run `python scripts/evaluate.py --root data/cityscapes` and fill in the README.
-2. **KITTI download** (needs a free KITTI account): left colour images,
-   training labels and calibration for the object benchmark, unzipped to
-   `data/kitti/training/{image_2,label_2,calib}`. Then
-   `python scripts/evaluate_kitti.py --root data/kitti`.
+2. ~~KITTI with ground-truth boxes.~~ Done (above). The detected-box mode
+   needs the left colour images (12 GB, about 0.5 Mbit/s from the KITTI
+   server in a browser) in `data/kitti/training/image_2`.
 3. ~~Pick the detector for Phase 1.~~ Done: D-FINE-M.
 4. ~~Tracker (Phase 1).~~ Done.
 5. **Hood mask** (Phase 1): mask the ego hood in segmentation, and treat a

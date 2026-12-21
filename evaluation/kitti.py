@@ -123,6 +123,27 @@ def camera_from_calib(P2: np.ndarray, crop: CropGeometry,
                        img_h=int(round(crop.crop_h * s)), img_w=int(round(crop.crop_w * s)))
 
 
+def fit_road_plane(Y, Z, n_pairs=200_000, min_dz=2.0, seed=0) -> tuple:
+    """Road plane under labelled objects as height below the camera,
+    Y = h0 + t * Z (camera frame: Y down, Z forward). Theil-Sen over random
+    pairs, so cars on a kerb or a local slope don't drag it. Returns (h0, t);
+    t > 0 means the road falls away from the camera's optical axis."""
+    Y, Z = np.asarray(Y, dtype=float), np.asarray(Z, dtype=float)
+    i, j = np.random.default_rng(seed).integers(0, len(Z), (2, n_pairs))
+    k = np.abs(Z[i] - Z[j]) > min_dz
+    t = float(np.median((Y[i[k]] - Y[j[k]]) / (Z[i[k]] - Z[j[k]])))
+    return float(np.median(Y - t * Z)), t
+
+
+def camera_from_road_plane(P2: np.ndarray, crop: CropGeometry, h0: float, t: float) -> CameraModel:
+    """True intrinsics with a fitted road plane. A ground point at depth Z sits
+    at row cy + f*t + f*h0/Z: the ground-plane model with horizon cy + f*t and
+    camera height h0."""
+    cam = camera_from_calib(P2, crop, height_m=h0)
+    cam.horizon_v = cam.cy + cam.fy * t
+    return cam
+
+
 def hfov_deg(P2: np.ndarray, width_px: int) -> float:
     return math.degrees(2 * math.atan(width_px / 2 / P2[0, 0]))
 
@@ -166,5 +187,48 @@ def range_error_summary(gt, pred, sigma, valid=None, bins=RANGE_BINS) -> dict:
 
 
 def list_frames(root, split='training'):
-    img_dir = os.path.join(root, split, 'image_2')
-    return sorted(f[:-4] for f in os.listdir(img_dir) if f.endswith('.png'))
+    """Frame ids, from the label files. The images (a 12 GB download) are
+    only needed to run the detector; ground-truth-box range evaluation needs
+    just the labels and calibration (20 MB)."""
+    label_dir = os.path.join(root, split, 'label_2')
+    return sorted(f[:-4] for f in os.listdir(label_dir) if f.endswith('.txt'))
+
+
+KITTI_DEFAULT_IMAGE_SIZE = (1242, 375)    # (W, H) of the most common KITTI drive
+
+
+def calib_group_key(P2: np.ndarray) -> tuple:
+    """Identifies a camera set-up: KITTI frames from one recording day share P2."""
+    return tuple(np.round(np.asarray(P2, dtype=float).ravel(), 3))
+
+
+def image_sizes_from_labels(root, frames, split='training', default=KITTI_DEFAULT_IMAGE_SIZE):
+    """(W, H) of each frame's image, without opening the images.
+
+    KITTI's rectified image size changes between recording days (1224-1242 x
+    370-376 px), and every frame of a day shares that day's calibration. The
+    2D label boxes (DontCare included) are clipped to the image, so the
+    largest box edge in a calibration group gives that group's size to
+    within a pixel. A group whose boxes never come near an edge falls back
+    to `default`.
+
+    Returns (sizes, groups): sizes[fid] = (W, H); groups lists each group's
+    size, frame count and whether it was inferred.
+    """
+    groups = {}
+    for fid in frames:
+        P2 = parse_calib_file(os.path.join(root, split, 'calib', fid + '.txt'))
+        g = groups.setdefault(calib_group_key(P2), {'frames': [], 'x2': 0.0, 'y2': 0.0, 'fx': float(P2[0, 0])})
+        g['frames'].append(fid)
+        for o in parse_label_file(os.path.join(root, split, 'label_2', fid + '.txt')):
+            g['x2'] = max(g['x2'], o.box[2])
+            g['y2'] = max(g['y2'], o.box[3])
+    sizes, report = {}, []
+    for g in groups.values():
+        W, H = int(round(g['x2'])) + 1, int(round(g['y2'])) + 1
+        inferred = W >= 0.97 * default[0] and H >= 0.97 * default[1]
+        W, H = (W, H) if inferred else default
+        sizes.update({fid: (W, H) for fid in g['frames']})
+        report.append({'fx': round(g['fx'], 2), 'n_frames': len(g['frames']),
+                       'size': [W, H], 'inferred': bool(inferred)})
+    return sizes, report

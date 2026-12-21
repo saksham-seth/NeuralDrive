@@ -7,9 +7,14 @@ KITTI "moderate" (box >= 25 px tall, occlusion <= 1, truncation <= 0.3),
 inside the pipeline's 2:1 centre crop (KITTI frames are 3.3:1).
 
 Modes, all through the pipeline's crop and 256x512 model frame:
-  oracle          GT boxes, true focal length, true camera height (1.65 m),
-                  horizon at the principal point. The floor: what the flat-road
-                  model gets with perfect boxes and calibration.
+  oracle          GT boxes, true focal length, and each camera set-up's road
+                  plane (horizon and camera height) fitted to the 3D labels of
+                  its vehicles. The floor of flat-road ranging: what is left is
+                  local slope and objects off the road surface.
+  level           GT boxes, true focal length, nominal camera height (1.65 m),
+                  horizon at the principal point: calibrated, assumed level.
+                  KITTI's cameras are tilted -1.1 to +0.3 deg against the road
+                  depending on the recording day, so this is not the floor.
   prior           GT boxes, the demo's uncalibrated prior (HFOV 90 deg,
                   height 1.35 m, horizon at the image centre).
   prior_horizon   As prior, plus the online horizon estimate from car boxes,
@@ -26,8 +31,13 @@ Modes, all through the pipeline's crop and 256x512 model frame:
 
 KITTI training images are used: nothing here was trained on KITTI.
 
+Data: training/{label_2,calib} (20 MB) run every mode but 'detected'; that
+one also needs training/image_2 (12 GB). Without the images, each frame's
+image size is read off its calibration group's label boxes
+(evaluation/kitti.image_sizes_from_labels).
+
 Usage:
-  python scripts/evaluate_kitti.py --root data/kitti [--limit 500] [--modes oracle prior]
+  python scripts/evaluate_kitti.py --root data/kitti [--limit 500] [--modes oracle prior_selfcal]
 """
 import argparse
 import json
@@ -41,6 +51,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, KITTI_TO_PIPELINE, VEHICLE_TYPES,
+                              calib_group_key, camera_from_road_plane, fit_road_plane,
+                              image_sizes_from_labels,
                               camera_from_calib, hfov_deg, inside_crop, is_moderate,
                               list_frames, nearest_range, parse_calib_file, parse_label_file,
                               range_error_summary, to_model_box)
@@ -49,8 +61,9 @@ from models.detector import CLASS_GROUP
 from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop
 from models.prediction.tracker import greedy_match, iou_matrix
 
-MODES = ('oracle', 'prior', 'prior_horizon', 'prior_selfcal', 'truefov_horizon', 'truefov_selfcal',
-         'detected')
+MODES = ('oracle', 'level', 'prior', 'prior_horizon', 'prior_selfcal', 'truefov_horizon',
+         'truefov_selfcal', 'detected')
+ROAD_PLANE_Z = (3.0, 80.0)     # vehicles used to fit the oracle's road plane (bottom-centre depth, m)
 SELFCAL = {'prior_selfcal', 'truefov_selfcal', 'detected'}
 PRIOR_HFOV, PRIOR_HEIGHT = 90.0, 1.35
 GROUPS = {'vehicle': VEHICLE_TYPES, 'pedestrian': ('Pedestrian',)}
@@ -62,6 +75,17 @@ def _horizon_votes(objs, crop):
             for o in objs if o.type == 'Car' and o.truncated <= 0.3 and o.occluded <= 1]
 
 
+def road_plane_per_setup(root, frames):
+    """(h0, t) of the road plane per camera set-up, from its vehicles' 3D labels."""
+    pts = {}
+    for fid in frames:
+        key = calib_group_key(parse_calib_file(os.path.join(root, 'training', 'calib', fid + '.txt')))
+        for o in parse_label_file(os.path.join(root, 'training', 'label_2', fid + '.txt')):
+            if o.type in VEHICLE_TYPES and ROAD_PLANE_Z[0] < o.location[2] < ROAD_PLANE_Z[1]:
+                pts.setdefault(key, []).append((o.location[1], o.location[2]))
+    return {k: fit_road_plane(*np.array(v).T) for k, v in pts.items() if len(v) >= 20}
+
+
 def evaluate(root, frames, modes, device=None):
     records = {m: {g: {'gt': [], 'pred': [], 'sigma': [], 'valid': []} for g in GROUPS} for m in modes}
     det_total = {g: [] for g in GROUPS}          # GT ranges of all eligible objects, for recall
@@ -71,8 +95,15 @@ def evaluate(root, frames, modes, device=None):
         import torch
         from models.detector import Detector, is_ego_vehicle
         detector = Detector(device=torch.device(device or 'cpu'))
-    cams, horizons = {}, {}
+    # One online estimator per camera set-up and mode. The demo calibrates per
+    # video, i.e. per camera; KITTI's frames come from four recording days with
+    # different rectified cameras (horizons several px apart), so a single
+    # estimator over all frames would mix cameras the demo never mixes.
+    cams, horizons, setups = {}, {}, {}
+    road = road_plane_per_setup(root, frames) if 'oracle' in modes else {}
     meta = None
+    label_sizes = size_groups = None
+    size_sources = set()
     t0 = time.time()
     for i, fid in enumerate(frames):
         objs = parse_label_file(os.path.join(root, 'training', 'label_2', fid + '.txt'))
@@ -81,10 +112,20 @@ def evaluate(root, frames, modes, device=None):
         if detector is not None:
             img = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
             H, W = img.shape[:2]
-        else:
+            size_sources.add('images')
+        elif os.path.exists(img_path):
             from PIL import Image
             with Image.open(img_path) as im:
                 W, H = im.size
+            size_sources.add('images')
+        else:
+            # Images not downloaded: read the size off the labels. It sets the
+            # crop; with the true calibration it cancels out of range, with the
+            # prior camera it scales range (so it has to be right).
+            if label_sizes is None:
+                label_sizes, size_groups = image_sizes_from_labels(root, frames)
+            W, H = label_sizes[fid]
+            size_sources.add('labels')
         crop = compute_crop(H, W, MODEL_H, MODEL_W)
         if meta is None:
             meta = {'image_size': [W, H], 'true_hfov_deg': hfov_deg(P2, W),
@@ -93,18 +134,33 @@ def evaluate(root, frames, modes, device=None):
 
         true_cam = camera_from_calib(P2, crop)
         prior_cam = CameraModel.from_prior(crop, PRIOR_HFOV, PRIOR_HEIGHT)
-        if not horizons:
-            horizons = {m: HorizonEstimator(prior_cam.horizon_v, PRIOR_HEIGHT, fit_height=m in SELFCAL)
-                        for m in ('prior_horizon', 'prior_selfcal', 'truefov_horizon',
-                                  'truefov_selfcal', 'detected')}
+        key = calib_group_key(P2)
+        setup = setups.setdefault(key, {'fx': round(float(P2[0, 0]), 2), 'n_frames': 0,
+                                        'image_size': [W, H], 'true_hfov_deg': hfov_deg(P2, W),
+                                        'principal_point_row': true_cam.horizon_v})
+        setup['n_frames'] += 1
+        if key in road and 'road_plane_horizon_row' not in setup:
+            rp = camera_from_road_plane(P2, crop, *road[key])
+            setup.update(road_plane_height_m=rp.height_m, road_plane_horizon_row=rp.horizon_v,
+                         road_plane_pitch_deg=float(np.degrees(np.arctan(road[key][1]))))
+
+        def estimator(m):
+            if (key, m) not in horizons:
+                horizons[key, m] = HorizonEstimator(prior_cam.horizon_v, PRIOR_HEIGHT,
+                                                    fit_height=m in SELFCAL)
+            return horizons[key, m]
         votes = _horizon_votes(objs, crop)
-        cams['oracle'] = true_cam
+        cams['level'] = true_cam
+        if key in road:
+            cams['oracle'] = camera_from_road_plane(P2, crop, *road[key])
         cams['prior'] = prior_cam
         for m, base in (('prior_horizon', prior_cam), ('prior_selfcal', prior_cam),
                         ('truefov_horizon', true_cam), ('truefov_selfcal', true_cam)):
+            if m not in modes:
+                continue
             cam = CameraModel(**{**base.__dict__, 'height_m': PRIOR_HEIGHT})
-            cam.horizon_v = horizons[m].update(votes)
-            cam.height_m = horizons[m].height_m
+            cam.horizon_v = estimator(m).update(votes)
+            cam.height_m = estimator(m).height_m
             cams[m] = cam
 
         eligible = [o for o in objs if o.type in sum(GROUPS.values(), ())
@@ -127,8 +183,8 @@ def evaluate(root, frames, modes, device=None):
             dets = [d for d in detector.detect(src, (MODEL_H, MODEL_W))
                     if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
             cam = CameraModel(**{**prior_cam.__dict__})
-            cam.horizon_v = horizons['detected'].update(dets)
-            cam.height_m = horizons['detected'].height_m
+            cam.horizon_v = estimator('detected').update(dets)
+            cam.height_m = estimator('detected').height_m
             for g, types in GROUPS.items():
                 gts = [o for o in eligible if o.type in types]
                 if not gts:
@@ -147,6 +203,9 @@ def evaluate(root, frames, modes, device=None):
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(frames)} frames, {time.time() - t0:.0f} s", flush=True)
 
+    meta['image_size_source'] = '+'.join(sorted(size_sources))
+    if size_groups is not None:
+        meta['image_size_groups'] = size_groups
     out = {'meta': meta, 'n_frames': len(frames), 'modes': {}}
     for m in modes:
         out['modes'][m] = {g: range_error_summary(r['gt'], r['pred'], r['sigma'], r['valid'])
@@ -160,25 +219,46 @@ def evaluate(root, frames, modes, device=None):
                     int(np.sum((gts >= lo) & (gts < hi))))
                 for k, (lo, hi) in {'0-10 m': (0, 10), '10-20 m': (10, 20), '20-40 m': (20, 40),
                                     '40+ m': (40, np.inf), 'all': (0, np.inf)}.items()}
-    if horizons:
-        out['final_horizon_row'] = {m: h.value for m, h in horizons.items()}
-        out['final_camera_height_m'] = {m: h.height_m for m, h in horizons.items()}
-        out['true_horizon_row'] = cams['oracle'].horizon_v
+    if setups:
+        out['camera_setups'] = [
+            {**st, 'final_horizon_row': {m: h.value for (k, m), h in horizons.items() if k == key},
+             'final_camera_height_m': {m: h.height_m for (k, m), h in horizons.items() if k == key}}
+            for key, st in sorted(setups.items(), key=lambda kv: -kv[1]['n_frames'])]
     return out
 
 
 def to_markdown(res):
     m = res['meta']
     L = [f"# KITTI range evaluation ({res['n_frames']} training frames)\n",
-         f"Camera: true HFOV {m['true_hfov_deg']:.1f} deg and height {m['true_height_m']} m; "
+         f"Camera: true height {m['true_height_m']} m, true HFOV per set-up below; "
          f"prior HFOV {m['prior_hfov_deg']:.0f} deg and height {m['prior_height_m']} m. "
-         f"Objects: KITTI moderate, inside the 2:1 centre crop "
-         f"(x {m['crop_x0']}-{m['crop_x0'] + m['crop_w']} of {m['image_size'][0]} px).\n"]
-    if 'final_horizon_row' in res:
-        L.append("Horizon row (model frame): true " + f"{res['true_horizon_row']:.1f}; online estimate at the end: "
-                 + ", ".join(f"{k} {v:.1f}" for k, v in res['final_horizon_row'].items()) + "\n")
-        L.append("Camera height (m): true " + f"{res['meta']['true_height_m']}; estimate at the end: "
-                 + ", ".join(f"{k} {v:.2f}" for k, v in res['final_camera_height_m'].items()) + "\n")
+         f"Objects: KITTI moderate, inside the pipeline's 2:1 centre crop (the middle "
+         f"{m['crop_w']} px of a {m['image_size'][0]} px-wide frame).\n"]
+    if 'image_size_groups' in m:
+        L.append("Images not downloaded: image sizes come from the label boxes of each calibration "
+                 "group (" + ", ".join(f"{g['size'][0]}x{g['size'][1]} for {g['n_frames']} frames"
+                                       + ("" if g['inferred'] else " (default)")
+                                       for g in m['image_size_groups']) + ").\n")
+    if res.get('camera_setups'):
+        est_modes = list(res['camera_setups'][0]['final_horizon_row'])
+        has_road = 'road_plane_horizon_row' in res['camera_setups'][0]
+        L.append("Camera set-ups (one per recording day). Cells: horizon row in the 256x512 model "
+                 "frame / camera height. Road plane: fitted to the set-up's vehicle 3D labels (what "
+                 "'oracle' uses). Level: the principal point at the nominal 1.65 m (what 'level' "
+                 "uses). The other columns: the online estimate at the end of the run, one "
+                 "estimator per set-up, as the demo calibrates per video.\n")
+        cols = (["Road plane (labels)"] if has_road else []) + ["Level"] + est_modes
+        L.append("| Set-up (fx) | Image | True HFOV | Frames | " + " | ".join(cols) + " |")
+        L.append("|---|---|---|---|" + "---|" * len(cols))
+        for st in res['camera_setups']:
+            cells = ([f"{st['road_plane_horizon_row']:.1f} / {st['road_plane_height_m']:.2f} m "
+                      f"(pitch {st['road_plane_pitch_deg']:+.2f} deg)"] if has_road else [])
+            cells.append(f"{st['principal_point_row']:.1f} / {m['true_height_m']:.2f} m")
+            cells += [f"{st['final_horizon_row'][k]:.1f} / {st['final_camera_height_m'][k]:.2f} m"
+                      for k in est_modes]
+            L.append(f"| {st['fx']:.1f} | {st['image_size'][0]}x{st['image_size'][1]} | "
+                     f"{st['true_hfov_deg']:.1f} deg | {st['n_frames']} | " + " | ".join(cells) + " |")
+        L.append("")
     pct = lambda d, k: 'n/a' if k not in d else f"{100 * d[k]:+.1f}%" if k == 'bias_rel' else f"{100 * d[k]:.1f}%"
     for g in GROUPS:
         L.append(f"\n## {g.capitalize()}s\n")
@@ -204,10 +284,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', default='data/kitti')
     ap.add_argument('--limit', type=int, default=None)
-    ap.add_argument('--modes', nargs='+', default=list(MODES), choices=MODES)
+    ap.add_argument('--modes', nargs='+', default=None, choices=MODES,
+                    help="default: all; without training/image_2, all but 'detected'")
     ap.add_argument('--device', default=None, help="for 'detected' (default: mps if available, else cpu)")
     ap.add_argument('--out', default='results/phase2')
     args = ap.parse_args()
+    has_images = os.path.isdir(os.path.join(args.root, 'training', 'image_2'))
+    if args.modes is None:
+        args.modes = [m for m in MODES if has_images or m != 'detected']
+        if not has_images:
+            print("No training/image_2: running the ground-truth-box modes from labels and "
+                  "calibration only. 'detected' needs the images.")
+    elif 'detected' in args.modes and not has_images:
+        ap.error("'detected' runs the detector, so it needs training/image_2 (the left colour images)")
     if args.device is None and 'detected' in args.modes:
         import torch
         args.device = 'mps' if torch.backends.mps.is_available() else 'cpu'

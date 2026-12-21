@@ -9,9 +9,12 @@ import math
 import numpy as np
 import pytest
 
-from evaluation.kitti import (KittiObject, bottom_corners, camera_from_calib, hfov_deg,
-                              inside_crop, is_moderate, nearest_range, parse_calib_file,
-                              parse_label_file, range_error_summary, to_model_box)
+from evaluation.kitti import (KITTI_DEFAULT_IMAGE_SIZE, KittiObject, bottom_corners,
+                              camera_from_calib, camera_from_road_plane, fit_road_plane,
+                              hfov_deg, image_sizes_from_labels,
+                              inside_crop, is_moderate, list_frames, nearest_range,
+                              parse_calib_file, parse_label_file, range_error_summary,
+                              to_model_box)
 from models.geometry import compute_crop
 
 # KITTI left colour camera, translation removed so projection is exact
@@ -99,3 +102,59 @@ def test_range_error_summary_bins_bias_and_coverage():
     assert s['0-10 m']['n'] == 1 and s['0-10 m']['within_1s'] == 1.0
     assert s['20-40 m']['within_1s'] == 0.0 and s['20-40 m']['within_2s'] == 0.0   # 3 m off
     assert s['40+ m']['invalid'] == 1.0 and 'abs_rel' not in s['40+ m']
+
+
+def _write_frame(root, fid, fx, boxes, kind='Car'):
+    """Label + calibration files only (no image), as after the 20 MB downloads."""
+    for sub in ('label_2', 'calib'):
+        (root / 'training' / sub).mkdir(parents=True, exist_ok=True)
+    (root / 'training' / 'label_2' / f'{fid}.txt').write_text(''.join(
+        f"{kind} 0.00 0 0.0 {x1:.2f} {y1:.2f} {x2:.2f} {y2:.2f} 1.5 1.6 3.9 0.0 1.65 20.0 0.0\n"
+        for x1, y1, x2, y2 in boxes))
+    (root / 'training' / 'calib' / f'{fid}.txt').write_text(
+        f"P2: {fx} 0 600 45 0 {fx} 175 0.2 0 0 1 0.003\n")
+
+
+def test_image_size_inferred_per_calibration_group_without_images(tmp_path):
+    # Day A (1242x375): one frame truncated on the right, one at the bottom.
+    _write_frame(tmp_path, '000000', 721.5377, [(1100, 150, 1241.0, 300)])
+    _write_frame(tmp_path, '000001', 721.5377, [(300, 200, 500, 374.0)])
+    # Day B (1224x370): a DontCare region reaches both edges.
+    _write_frame(tmp_path, '000002', 707.0493, [(1000, 200, 1223.0, 369.0)], kind='DontCare')
+    # Day C: no box near an edge -> default size, flagged as not inferred.
+    _write_frame(tmp_path, '000003', 718.3351, [(500, 150, 800, 250)])
+
+    frames = list_frames(tmp_path)
+    assert frames == ['000000', '000001', '000002', '000003']    # from labels: no image_2 dir
+    sizes, groups = image_sizes_from_labels(tmp_path, frames)
+    assert sizes['000000'] == sizes['000001'] == (1242, 375)
+    assert sizes['000002'] == (1224, 370)
+    assert sizes['000003'] == KITTI_DEFAULT_IMAGE_SIZE
+    assert sorted((g['n_frames'], g['inferred']) for g in groups) == [(1, False), (1, True), (2, True)]
+
+
+def test_road_plane_fit_ignores_cars_off_the_plane():
+    rng = np.random.default_rng(1)
+    Z = rng.uniform(5, 60, 2000)
+    Y = 1.62 + 0.0055 * Z + rng.normal(0, 0.03, Z.size)
+    Y[:300] -= 0.4                       # 15% on a kerb, a ramp or mislabelled
+    h0, t = fit_road_plane(Y, Z)
+    assert h0 == pytest.approx(1.62, abs=0.02) and t == pytest.approx(0.0055, abs=0.0006)
+
+
+@pytest.mark.parametrize('t', [-0.019, 0.0, 0.0055])
+def test_road_plane_camera_ranges_a_tilted_road_exactly(t):
+    """A car on a road tilted against the camera: the level camera is biased,
+    the road-plane camera is exact."""
+    h0, crop = 1.62, compute_crop(H, W, 256, 512)
+    for z in (8.0, 25.0, 60.0):
+        # KITTI boxes are flat, so put the nearest corner (the ranged point) on the road
+        z_corner = nearest_range(_object(0.5, z, 0.3))
+        obj = _object(0.5, z, 0.3, y=h0 + t * z_corner)
+        box = to_model_box(obj.box, crop)
+        truth = nearest_range(obj)
+        z_road = camera_from_road_plane(P2, crop, h0, t).box_to_world(box)[1]
+        assert z_road == pytest.approx(truth, rel=1e-6)
+        z_level = camera_from_calib(P2, crop, height_m=h0).box_to_world(box)[1]
+        if t != 0.0:
+            assert abs(z_level / truth - 1) > 0.02

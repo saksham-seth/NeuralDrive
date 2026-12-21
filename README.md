@@ -41,12 +41,13 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   ([Hoiem et al. 2006](https://dhoiem.cs.illinois.edu/projects/pop/)). A car of height `H` with
   box height `h_px` satisfies `y_b = v_horizon + h_cam · h_px / H`, so a robust (Theil–Sen) line
   through many cars gives the horizon as the intercept and the camera height as the slope. The
-  focal length cancels. Fitting the height matters: with the height fixed at a wrong prior, range
-  is biased differently at each distance (on synthetic KITTI with the true FOV: −14% under 10 m,
-  +9% beyond 40 m), while the joint fit leaves 1–2% at every distance.
+  focal length cancels. On KITTI this recovers each camera's road plane from 2D boxes alone: the
+  horizon within 0.6–1.6 px and the camera height within 2–10 cm of a plane fitted to the 3D
+  labels. Fitting the height matters: with it fixed at a wrong prior, the horizon lands 5–7 px off
+  and range is biased differently at each distance (−24% under 10 m, +3% beyond 40 m).
 - **Prior:** only the focal length is left, from an assumed 90° horizontal FOV
   (`DriveEngine(hfov_deg)`). A wrong FOV scales every range by the same factor (on KITTI's
-  81° camera, about −14%), so ordering is unaffected.
+  81.5° camera, −13% at every distance), so ordering is unaffected.
 - **Tracking:** ByteTrack-style association ([Zhang et al. 2022](https://arxiv.org/abs/2110.06864))
   with buffered IoU for small, distant boxes ([Yang et al. 2023](https://arxiv.org/abs/2211.14317)),
   a Kalman filter on each box, and a second Kalman filter on each object's ground-plane position.
@@ -66,9 +67,40 @@ KITTI objects under true calibration.
 | Custom EfficientNet-B3 + FPN segmentation | 58.5% mIoU | Cityscapes val, labels downsampled to 256×512 (training-time metric) | from checkpoint; re-measuring |
 | SegFormer-B2 as run in the pipeline (256×512) | *pending* | Cityscapes val, 19 classes, full-resolution labels | `scripts/evaluate.py` |
 | D-FINE-M detector (zero-shot) vs legacy FCOS head | *pending* | COCO AP against instance-mask boxes, Cityscapes val, 7 classes (rider → person) | `scripts/evaluate.py` |
-| Distance error by range bin | *pending* | KITTI object labels (true 3D positions), ground-truth and detected boxes, 5 camera set-ups | `scripts/evaluate_kitti.py` |
+| Vehicle distance error, true FOV + self-calibration | 4.5% / 5.4% / 8.8% / 14.4% | median relative error at 0–10 / 10–20 / 20–40 / 40+ m; KITTI, 13,749 vehicles, ground-truth boxes (table below) | measured |
+| Same, with the demo's 90° FOV guess | 13–14% under 40 m, 18% beyond | as above; a constant −13% scale (KITTI's lens is 81.5°) | measured |
+| Distance error with detected boxes | *pending* | as above, D-FINE boxes matched at IoU ≥ 0.5 | needs the KITTI images |
 | Coverage of distance / TTC intervals | *pending* | split conformal calibration on KITTI, held-out sequences | Phase 3 |
 | Throughput | 0.22 s / frame | end to end, 1080p input, Apple M3 Pro (MPS) | measured |
+
+**Distance on KITTI.** All 7,481 training frames; 13,749 vehicles (KITTI "moderate": box ≥ 25 px,
+at most partly occluded, ≤ 30% truncated) inside the pipeline's 2:1 crop. The 2D boxes are the
+ground-truth labels, so this measures the geometry, not the detector. Ground truth is the distance
+to each vehicle's nearest bottom corner. Cells: median relative error (median bias).
+`scripts/evaluate_kitti.py`; full tables, pedestrians and interval coverage in
+[`results/phase2/kitti_training.md`](results/phase2/kitti_training.md).
+
+| Calibration | 0–10 m | 10–20 m | 20–40 m | 40+ m |
+|---|---|---|---|---|
+| Oracle: true focal length, road plane fitted to the 3D labels | 4.6% (+2%) | 5.6% (+1%) | 8.4% (+1%) | 13.5% (0%) |
+| **True focal length, self-calibrated from car boxes** | **4.5% (+1%)** | **5.4% (+1%)** | **8.8% (+1%)** | **14.4% (+3%)** |
+| True focal length, camera assumed level at 1.65 m | 4.9% (+1%) | 7.0% (−1%) | 12.4% (−3%) | 17.8% (−9%) |
+| Demo default: 90° FOV guess, self-calibrated | 13.3% (−13%) | 13.5% (−13%) | 14.4% (−13%) | 18.2% (−11%) |
+| 90° FOV guess, horizon-only calibration (the previous method) | 23.7% (−24%) | 20.6% (−21%) | 15.6% (−13%) | 21.5% (+3%) |
+| 90° FOV guess, no calibration | 21.4% (−21%) | 16.2% (−16%) | 13.7% (−1%) | 32.6% (+28%) |
+
+- Self-calibration from car boxes matches the oracle. What is left is the flat-road model itself
+  (local slopes), and it grows with distance as the geometry predicts.
+- The unknown focal length is the one error box geometry cannot fix: with the FOV guessed, every
+  range is scaled by the same −13%. Giving the true FOV removes it.
+- KITTI's cameras are tilted between −1.1° and +0.3° against the road, depending on the recording
+  day, so even the true calibration does worse than self-calibration if it assumes a level camera.
+- Pedestrians (2,810) are ranged long, by +4% median with true FOV and self-calibration: the labels
+  put their feet about 0.2 m above the road surface the vehicles stand on (pavements).
+- The on-screen ±σ is too narrow. Even under the oracle it covers 31% of vehicles at 1σ and 56% at
+  2σ (68% and 95% if calibrated), because it models box noise, not the road. Phase 3 fixes this.
+- Each set-up's estimator here sees hundreds of frames. A short clip gives it fewer cars to fit,
+  and early frames use the priors.
 
 NVIDIA reports about 81% mIoU for SegFormer-B2 at 1024×1024. The pipeline runs it at 256×512,
 so expect a lower number; the evaluation script measures both resolutions.
@@ -96,9 +128,10 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   are removed (32% of raw detections on the sample clips were such duplicates).
 - **Flat-road assumption.** Pitch changes (braking, hills) shift the true horizon; the online
   estimate lags. Boxes cut off by the image border give only an upper bound on range.
-- **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error)
-  and the assumed mean car height of 1.55 m. The on-screen ±σ covers box noise only, not this
-  calibration error, so it is too narrow on an uncalibrated camera; Phase 3 measures coverage.
+- **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error:
+  −13% on KITTI) and the assumed mean car height of 1.55 m. The on-screen ±σ covers box noise
+  only, not calibration or road shape, so it is too narrow: on KITTI, 31% of vehicles fall within
+  1σ even with the oracle calibration, 14% with the FOV guess.
 - **Ego hood** is not masked. Segmentation labels it road, and on vid2 it hides the bottom of
   close cars, so their range is wrong; the range filter only limits how far one bad frame moves it.
 - **Risk score** is a hand-tuned rule over range and object count and has not been validated.
@@ -149,8 +182,9 @@ Segmentation uses a dataset-level confusion matrix (19 classes, ignore 255). Det
 (IoU 0.50:0.95, 101-point interpolation). Both are unit-tested in [`tests/test_metrics.py`](tests/test_metrics.py).
 
 **Distance (KITTI).** From the [KITTI object benchmark](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d)
-(free account), download the left colour images, training labels and calibration files and unzip
-them so that `data/kitti/training/{image_2,label_2,calib}/` exist, then:
+(free account), download the training labels and calibration files (20 MB) and unzip them so that
+`data/kitti/training/{label_2,calib}/` exist. That runs every mode that uses ground-truth boxes. The
+detected-box mode also needs the left colour images (12 GB) in `data/kitti/training/image_2/`. Then:
 
 ```bash
 python scripts/evaluate_kitti.py --root data/kitti --limit 500   # smoke run
@@ -158,7 +192,9 @@ python scripts/evaluate_kitti.py --root data/kitti               # all 7,481 tra
 ```
 
 Ground truth is the distance to each object's nearest bottom corner, which is what box-bottom
-ranging measures (the rear bumper of a car ahead), not the 3D-box centre.
+ranging measures (the rear bumper of a car ahead), not the 3D-box centre. On KITTI the label box's
+bottom edge lands within about 1 px of that corner's projection. Without the images, the script
+reads each recording day's image size off its label boxes, which are clipped to the image.
 
 **Tracking proxies:** `python scripts/tracking_report.py [clip.mp4 ...]` writes `results/tracking/`.
 
