@@ -10,13 +10,13 @@ segmentation confidence.
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-> **Status: rewrite in progress, Phase 3 (collision warning).** The goal is a forward-collision
-> warning that works from any dashcam: detect → track → metric distance → time-to-collision,
-> each part measured on a public benchmark, with uncertainty intervals checked against
-> ground truth. Detection, distance, distance intervals and time-to-collision are measured
-> (time-to-collision and the warning with labelled boxes in place of the detector). Plan and audit:
-> [`docs/ROADMAP.md`](docs/ROADMAP.md). Numbers below are either measured and reproducible,
-> or marked *pending*.
+> **Status.** The goal is a forward-collision warning that works from any dashcam:
+> detect → track → metric distance → time-to-collision, each part measured on a public
+> benchmark, with uncertainty intervals checked against ground truth. All of it is measured:
+> detection and distance end to end, time to collision and the warning with labelled boxes in
+> place of the detector (the KITTI tracking images were not used). Left: hosting the demo as a
+> Hugging Face Space. Plan, audit and history: [`docs/ROADMAP.md`](docs/ROADMAP.md). Every
+> number below is measured, and the text next to each table names the script that reproduces it.
 
 ![NeuralDrive dashboard on a highway clip: a collision warning, TTC 2.5 s, for a slower car 25 m ahead](docs/assets/dashboard_vid2_warning.jpg)
 
