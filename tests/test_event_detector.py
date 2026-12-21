@@ -62,6 +62,11 @@ class TestCollisionWarning:
 
 class TestCloseFollowingDetection:
 
+    def test_vehicle_outside_the_lane_is_not_close_following(self):
+        """A parked car 3.5 m to the side, 7 m ahead, for 5 s: not following."""
+        frames = [make_frame(i * 0.5, close_vehicle_m=7.0, vehicle_x_m=3.5) for i in range(10)]
+        assert len(events_of_type(detect_events(frames), EventType.CLOSE_FOLLOWING)) == 0
+
     def test_detects_sustained_close_vehicle(self):
         """
         Vehicle at 7m for 4 seconds (above 3s minimum) → one event.

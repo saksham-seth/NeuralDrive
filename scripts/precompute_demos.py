@@ -39,7 +39,7 @@ for clip_path in SAMPLE_CLIPS:
         continue
 
     print(f'\nProcessing: {clip_path}')
-    results, src_fps, stride = process_video(clip_path, engine, max_frames=80)
+    results, src_fps, stride = process_video(clip_path, engine)
     write_video(clip_path, results, stride, out_path)
     print(f'Saved: {out_path}')
 

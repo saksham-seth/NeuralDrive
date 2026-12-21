@@ -7,6 +7,7 @@ def make_frame(
     lead_ttc_s: float | None = None,
     n_pedestrians: int = 0,
     close_vehicle_m: float | None = None,
+    vehicle_x_m: float = 0.3,
 ) -> dict:
     """
     Build a single frame result dict for testing.
@@ -18,7 +19,8 @@ def make_frame(
             'class_name': 'car',
             'confidence': 0.85,
             'world_z'   : close_vehicle_m,
-            'world_x'   : 0.3,
+            'world_x'   : vehicle_x_m,
+            'range_valid': True,
             'track_id'  : 1,
         })
 

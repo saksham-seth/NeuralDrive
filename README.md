@@ -18,7 +18,9 @@ segmentation confidence.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md). Numbers below are either measured and reproducible,
 > or marked *pending*.
 
-![NeuralDrive dashboard on a suburban clip](docs/assets/dashboard_vid3.jpg)
+![NeuralDrive dashboard on a highway clip: a collision warning, TTC 2.5 s, for a slower car 25 m ahead](docs/assets/dashboard_vid2_warning.jpg)
+
+*vid2, 4.3 s in: closing at about 13 m/s on a slower car, the time to collision reaches 2.5 s and the warning comes on (red border).*
 
 | Panel | What it shows |
 |---|---|
@@ -94,10 +96,11 @@ not flicker. These thresholds are a design choice, not fitted to anything.
   ground-plane range swings by metres between frames while the boxes do not grow. On vid2, range
   rate read a real approach as more urgent than box growth did (TTC 1.5 s against 2.5 s), and a
   tracking bug, since fixed, put a car from far to the left in the lane. On vid3, a parked car
-  cut by the image edge (below). With both cues, vid1 (highway) never warns.
-  vid2 gives a caution, then a 1 s warning at TTC 2.5 s, as the car closes from 75 m to 20 m on
-  a slower car at about 13 m/s. vid3 gives a 2 s caution approaching cars queued at the end of a
-  street. These clips have no ground truth: that reading is by eye.
+  cut by the image edge (below). With both cues, at 10 Hz, vid1 (highway) never warns.
+  vid2 gives a caution, then a 1.2 s warning at TTC 2.5 s, as the car closes from 75 m to 20 m
+  on a slower car at about 13 m/s. vid3 stays clear: the cars queued at the end of the street,
+  27–33 m ahead, read TTC 4.5–6 s as the car slows towards them (at 7.5 Hz they gave a 2 s
+  caution). These clips have no ground truth: that reading is by eye.
 - **Boxes cut by the image side** are never in the lane unless they cover the image centre: the
   part in view is nearer the middle, so a parked car being passed slid "into" the lane as the
   image edge cut it.
@@ -284,19 +287,27 @@ Requiring both cues cut the false warnings from 19 (range rate) and 14 (box expa
 at the cost of one hit.
 
 **Tracking on the sample clips.** These clips have no tracking ground truth, so these are proxies
-for fragmentation and noise, not accuracy (`scripts/tracking_report.py`; 80 processed frames per
-clip, as in the demo). The old tracker (greedy IoU, EMA) run on the same detections gave 100, 107
-and 49 IDs with mean track lifetimes of 1.4, 0.5 and 2.1 s.
+for fragmentation and noise, not accuracy (`scripts/tracking_report.py`; the frames the demo
+processes: ~10 Hz from the start, up to 15 s). The old tracker (greedy IoU, EMA), on the 80
+frames per clip the demo used to process (6–8 Hz), gave 100, 107 and 49 IDs with mean track
+lifetimes of 1.4, 0.5 and 2.1 s.
 
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
-| vid1 (highway, 6 Hz) | 41 | 3.8 s | 37% | 2.2 |
-| vid2 (highway, hood in view, 8 Hz) | 27 | 2.5 s | 37% | 3.5 |
-| vid3 (suburban, 7.5 Hz) | 22 | 5.5 s | 82% | 1.7 |
+| vid1 (highway, 10 Hz) | 54 | 3.2 s | 28% | 2.7 |
+| vid2 (highway, hood in view, 12 Hz) | 33 | 2.3 s | 27% | 5.7 |
+| vid3 (suburban, 10 Hz) | 31 | 4.9 s | 74% | 1.9 |
 
-vid2's mean was 5.1 (14.5 under 20 m) until boxes without a visible ground contact stopped
-feeding the range filter: 77% of the excess came from one car overtaking on the left, whose box,
-cut by the image side, read 1.6 m before its rear came into view at 4–7 m.
+vid2's excess comes from cars on the other carriageway, 8–13 m to the left behind a concrete
+median: the wall hides their wheels, so their boxes end at its top, and their range reads short
+and jumps as the visible part changes (NIS 10.2 under 20 m, all of the excess from four such
+cars). The pipeline has no test for a box cut from below by an object (it has one for the image
+border and the hood), but these cars are never in the lane, so the warning is unaffected. A
+wider velocity prior for the range filter (30 m/s, for oncoming traffic) did not change it, and
+on KITTI tracking it raised false warnings with box noise from 11 to 13, so it was not kept.
+Earlier, at 8 Hz, vid2's mean was 5.1 (14.5 under 20 m) until boxes without a visible ground
+contact stopped feeding the range filter: 77% of the excess then came from one car overtaking on
+the left, whose box, cut by the image side, read 1.6 m before its rear came into view at 4–7 m.
 
 ## Known limitations
 
@@ -345,14 +356,22 @@ pip install -e ".[demo]"          # core + Gradio demo
 python demo/app.py                # http://localhost:7860
 ```
 
-SegFormer-B2 and MiDaS-small download from the Hugging Face Hub on first run. The trained
-checkpoint is `checkpoints/best_model.pt`.
+D-FINE-M and SegFormer-B2 download from the Hugging Face Hub on first run, MiDaS-small through
+`torch.hub`. No checkpoint is needed: `checkpoints/best_model.pt` (the custom
+EfficientNet-B3 model) is only loaded for the FCOS and MC-dropout ablations.
+
+To host the demo on a Hugging Face Space, `python scripts/build_space.py --out ../neuraldrive-space`
+copies what the app runs on (git-tracked files only) and writes the Space's README header,
+`requirements.txt` and `packages.txt`; then upload that folder with your own account
+(`hf upload <user>/neuraldrive ../neuraldrive-space . --repo-type space`). The repository itself
+can't be pushed to a Space, as its history holds videos over the Hub's 10 MB limit for plain
+git files.
 
 Python API:
 
 ```python
 from inference.engine import DriveEngine
-engine = DriveEngine("checkpoints/best_model.pt", hfov_deg=90, cam_height_m=1.35)
+engine = DriveEngine(hfov_deg=90)           # hfov_deg=None if unknown: no distance intervals
 engine.reset(frame_dt=1/10)                 # once per video: seconds between processed frames
 result = engine.process_frame(rgb_frame)    # H×W×3 uint8 RGB
 for d in result["detections"]:

@@ -93,9 +93,11 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
 **Pipeline.**
 - ~~Ego hood not masked (vid2, vid3): it's segmented as road or car and
   dominates MiDaS normalisation.~~ Done 2026-12-21 (section 5, step 5).
-- Fixed 80 processed frames per clip means the frame interval varies per
-  video, and greedy IoU tracking at ~6-7 Hz fragments tracks (longest track in
-  vid3 was 10 frames). There's no motion model and no class check in matching.
+- ~~Fixed 80 processed frames per clip means the frame interval varies per
+  video~~ (fixed 2026-12-22: ~10 Hz from the start, at most 15 s), ~~and greedy
+  IoU tracking at ~6-7 Hz fragments tracks (longest track in vid3 was 10
+  frames). There's no motion model and no class check in matching.~~ (ByteTrack
+  + Kalman, section 5.)
 - **No ego-motion.** Every velocity is relative to the ego car, so parked cars
   "close in" at ego speed. Trajectory "prediction" is constant velocity in the
   ego frame.
@@ -271,8 +273,8 @@ That's about 2-3 months part-time. Applications are due around December 2027.
   Done (D-FINE-M). Optional: fine-tune on **BDD100K** (real dashcam frames) on
   a rented GPU for a few hours. Report mAP either way.
 - ~~Tracker with a motion model (ByteTrack-style, Kalman + IoU) with
-  class-consistent matching.~~ Done. Still open: run on more than 80 frames
-  per clip (6-8 Hz now), if the live demo's latency allows.
+  class-consistent matching.~~ Done. ~~Still open: run on more than 80 frames
+  per clip (6-8 Hz now).~~ Done 2026-12-22: 10 Hz, up to 150 frames.
 - Mask the ego hood (vid2, vid3).
 - Decide the custom EfficientNet+FPN model's fate. Either keep it as "trained
   from scratch" with its measured numbers, or move it to `legacy/`. It's the
@@ -408,7 +410,9 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 >   vid1 never; vid2 caution then a 1 s warning at TTC 2.5 s while closing
 >   at ~13 m/s on a slower car (75 m -> 20 m, box height 6 -> 17 px); vid3 a
 >   2 s caution approaching cars queued at the end of a street. Judged by
->   eye; no ground truth.
+>   eye; no ground truth. (2026-12-22, at 10 Hz: vid1 never; vid2 the same
+>   caution and a 1.2 s warning; vid3 clear, the queued cars reading TTC
+>   4.5-6 s.)
 > - A box cut by the image side is never in path unless it covers the
 >   centre: vid3's parked car "entered" the lane as the edge cut its box.
 > - Found on the way: a lost track coasting past the camera (z < 0) had its
@@ -422,12 +426,20 @@ That's about 2-3 months part-time. Applications are due around December 2027.
   is what TTC needs anyway (said in the README).
 
 **Phase 4: polish and presentation (1-2 weeks)**
-- Move the weights and clips to the Hugging Face Hub (shrinks the git repo;
-  required for the Space).
-- Deploy the Gradio app as a Space. Give each request its own engine state
+- ~~Move the weights and clips to the Hugging Face Hub (required for the
+  Space).~~ Not needed: `scripts/build_space.py` (2026-12-22) assembles the
+  Space from the tracked files and `hf upload` stores the videos in the Hub's
+  large-file storage. The git repo is still 156 MB.
+- Deploy the Gradio app as a Space (the folder is ready; the upload needs the
+  owner's account). Give each request its own engine state
   (the shared engine is fine for a queue of one, but not if concurrency rises).
 - Results table, architecture figure, failure-case gallery, and a 60-second
-  video. Regenerate the demo clips.
+  video. Regenerate the demo clips. Done 2026-12-22: pipeline figure
+  (`scripts/make_architecture_figure.py`), TTC chart
+  (`scripts/make_ttc_figure.py`), demo clips re-rendered (no ghosting, no
+  overlapping tags). The failure analysis is in the README text (KITTI false
+  warnings by cause); an image gallery needs KITTI tracking images (15 GB),
+  not downloaded. Left: the 60-second video.
 - Optional: a config file in place of constructor defaults.
 
 **Stretch goals (only if wanted; none are needed for the application)**

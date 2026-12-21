@@ -5,9 +5,9 @@ import threading
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(_ROOT)
+sys.path.insert(0, _ROOT)
 # History/Analytics tabs reuse the platform's storage layer (platform/api)
-sys.path.append(os.path.join(_ROOT, 'platform'))
+sys.path.insert(1, os.path.join(_ROOT, 'platform'))
 
 import torch
 import pandas as pd
@@ -16,14 +16,17 @@ import gradio as gr
 from api.demo_db         import init_demo_db
 from api.demo_storage    import save_analysis, get_history, get_video_events, get_analytics
 from inference.engine    import DriveEngine
-from inference.video     import process_video, write_video
+from inference.video     import MAX_FRAMES, process_video, write_video
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
 CHECKPOINT = os.environ.get('MODEL_PATH', 'checkpoints/best_model.pt')
-MAX_FRAMES = 80
-DEVICE     = ('mps'  if torch.backends.mps.is_available() else
-               'cuda' if torch.cuda.is_available()         else 'cpu')
+DEVICE     = os.environ.get('NEURALDRIVE_DEVICE') or (
+             'mps'  if torch.backends.mps.is_available() else
+             'cuda' if torch.cuda.is_available()         else 'cpu')
+# Frames analysed per upload, at ~10 Hz from the start. A CPU takes ~2 s a
+# frame (M3 Pro; a free Hugging Face Space is slower), so it gets 6 s of video.
+LIVE_FRAMES = int(os.environ.get('NEURALDRIVE_MAX_FRAMES', MAX_FRAMES if DEVICE != 'cpu' else 60))
 
 # vid1: overcast highway (4K) · vid2: sunny highway, hood visible · vid3: suburban intersection
 EXAMPLES = [
@@ -82,7 +85,7 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
         _engine.set_hfov(float(hfov_deg) if hfov_deg and hfov_deg > 0 else None)
         results, src_fps, stride = process_video(
             video_path, _engine,
-            max_frames=MAX_FRAMES,
+            max_frames=LIVE_FRAMES,
             progress_callback=on_frame,
         )
 
@@ -101,6 +104,10 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
     # Scene summary
     summaries = [r.get('scene_summary', '') for r in results if r.get('scene_summary')]
     summary   = summaries[-1] if summaries else "Analysis complete."
+    covered_s = len(results) * stride / src_fps
+    if len(results) >= LIVE_FRAMES:
+        summary += (f"\n\n*Analysed the first {covered_s:.0f} s at {src_fps / stride:.0f} Hz "
+                    f"(longer clips are cut, not thinned: time to collision needs the frame rate).*")
 
     # Event summary text for display
     if events:
@@ -210,14 +217,12 @@ body, .gradio-container { background: #0d0f17 !important; }
 
 # ── Interface ─────────────────────────────────────────────────────────────────
 
-with gr.Blocks(
-    theme=gr.themes.Base(
-        primary_hue=gr.themes.colors.violet,
-        neutral_hue=gr.themes.colors.slate,
-    ),
-    css=CSS,
-    title="NeuralDrive",
-) as demo:
+THEME = gr.themes.Base(
+    primary_hue=gr.themes.colors.violet,
+    neutral_hue=gr.themes.colors.slate,
+)
+
+with gr.Blocks(title="NeuralDrive") as demo:
 
     gr.HTML("""
     <div class="title-area"><h1>NeuralDrive</h1></div>
@@ -360,4 +365,4 @@ with gr.Blocks(
 
 
 if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=7860, share=False)
+    demo.launch(server_name="0.0.0.0", server_port=7860, share=False, theme=THEME, css=CSS)

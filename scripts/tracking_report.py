@@ -2,7 +2,7 @@
 Tracking report on dashcam clips that have no tracking ground truth.
 
 Runs the pipeline's detector, ground-plane geometry and tracker on the frames
-the demo processes (80 per clip, as inference/video.py samples them) and
+the demo processes (as inference/video.py samples them: ~10 Hz) and
 reports PROXY metrics. They show fragmentation and noise, not accuracy:
 
   IDs            distinct confirmed track IDs (fewer = less fragmentation)
@@ -34,15 +34,16 @@ from models.geometry import (CameraModel, HoodEstimator, HorizonEstimator, box_e
                              contact_offset_m, contact_visible)
 from models.prediction import tracker as tracker_mod
 from models.prediction.tracker import Tracker
+from inference.video import MAX_FRAMES, sampling
 
 SAMPLE_CLIPS = [f'demo/sample_clips/vid{i}.mp4' for i in (1, 2, 3)]
 
 
-def run_clip(path, detector, max_frames=80, hfov=90.0, cam_h=1.35):
+def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    stride = max(1, total // max_frames)
+    stride, n_frames = sampling(fps, total, max_frames=max_frames)
     dt = stride / fps
     tr = Tracker(frame_dt=dt, new_track_thresh=0.5)
     nis = []
@@ -58,7 +59,7 @@ def run_clip(path, detector, max_frames=80, hfov=90.0, cam_h=1.35):
     hood = HoodEstimator()
     frames, k = [], 0
     try:
-        while len(frames) < max_frames:
+        while len(frames) < n_frames:
             ok, bgr = cap.read()
             if not ok:
                 break
@@ -121,7 +122,7 @@ def summarise(frames, dt, nis):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('videos', nargs='*', default=SAMPLE_CLIPS)
-    ap.add_argument('--max-frames', type=int, default=80)
+    ap.add_argument('--max-frames', type=int, default=MAX_FRAMES)
     ap.add_argument('--out', default='results/tracking')
     ap.add_argument('--device', default='mps' if torch.backends.mps.is_available() else 'cpu')
     args = ap.parse_args()

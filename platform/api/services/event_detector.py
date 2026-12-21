@@ -1,7 +1,7 @@
 import math
 
 from api.models.event import EventType, EventSeverity
-from inference.fcw import WARNING_TTC_S
+from inference.fcw import WARNING_TTC_S, in_path
 
 
 # ── Thresholds ────────────────────────────────────────────────────────────────
@@ -9,6 +9,9 @@ from inference.fcw import WARNING_TTC_S
 # (the engine already holds a warning for 1 s, so no minimum duration here).
 FCW_SEVERE_TTC_S        = 1.5     # shortest TTC at or below this = severity HIGH
 
+# CLOSE_FOLLOWING: a vehicle in the ego lane (inference.fcw.in_path, the
+# warning's own test) nearer than this. Distance, so it needs the camera's FOV
+# to be right; parked cars beside the road no longer count (2026-12-22).
 CLOSE_FOLLOW_THRESHOLD  = 10.0    # metres — vehicle closer than this
 CLOSE_FOLLOW_MIN_DUR    = 3.0
 CLOSE_FOLLOW_SEVERE     = 5.0     # closer than 5m = HIGH
@@ -71,10 +74,10 @@ def detect_events(frame_results: list[dict]) -> list[dict]:
 
     # ── CLOSE_FOLLOWING ───────────────────────────────────────────────────────
     def closest_vehicle(frame: dict) -> float:
-        """Minimum world_z among forward vehicles in this frame."""
+        """Minimum world_z among vehicles in the ego lane in this frame."""
         forward = [
             d['world_z'] for d in frame.get('detections', [])
-            if d.get('world_z') and 1.5 < d['world_z'] < 50
+            if d.get('world_z') and 1.5 < d['world_z'] < 50 and in_path(d)
             and d.get('class_name') in ('car', 'truck', 'bus', 'motorcycle')
         ]
         return min(forward) if forward else 999.0

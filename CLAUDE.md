@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (162 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (163 pass as of 2026-12-22). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -159,8 +159,8 @@ architecture changes. The audit, research survey and plan live in
    column. TTC = the LATER of the range-rate TTC (`ttc_s`) and the
    box-expansion TTC (`ttc_scale_s`, needs expansion > 2 sigma); None unless
    both exist. On the clips range rate alone warned in 25-45% of frames (far
-   boxes' range jitter); now vid1 never, vid2 1 s (a real approach on a
-   slower car), vid3 caution only. Level: warning TTC <= 2.5 s,
+   boxes' range jitter); now (10 Hz) vid1 never, vid2 1.2 s (a real approach
+   on a slower car), vid3 clear (it gave a caution at 7.5 Hz). Level: warning TTC <= 2.5 s,
    caution <= 4 s (design choice, not fitted; TTC measured on KITTI tracking,
    see `scripts/evaluate_kitti_ttc.py`, helpers `evaluation/kitti_tracking.py`,
    labels in `data/kitti/tracking/training/{label_02,calib}`; don't tune the
@@ -176,10 +176,17 @@ architecture changes. The audit, research survey and plan live in
     0.15; vehicles and trajectories drawn fresh.
 Overlay (`visualization/camera.py`): range labels are neutral; only the
 warning's object is coloured by level and carries its interval; badge
-`fcw_badge_text`; a red frame border while the level is 'warning'.
+`fcw_badge_text`; a red frame border while the level is 'warning'. Tags
+(`detection_tags`) and range labels are placed warning object first, then
+nearest first; a tag that would overlap shrinks to '#id', then is dropped
+(rows of parked cars). The red "<< closing" text was removed (2026-12-22):
+every parked car read as closing, and the badge carries the warning.
 
-Video loop (`inference/video.py`): samples `max_frames=80` at
-`stride = total // 80`, calls `engine.reset(frame_dt=stride/fps)` first, and
+Video loop (`inference/video.py`): `sampling` takes every
+`stride = round(fps / 10)`-th frame (TARGET_HZ 10, KITTI's rate, where TTC and
+the warning were evaluated) from the start, at most MAX_FRAMES 150 (15 s);
+longer videos are cut, not thinned (the old `total // 80` ran a one-minute
+upload at ~1 Hz). It calls `engine.reset(frame_dt=stride/fps)` first, and
 `write_video(video_path, results, stride, out)` re-reads the source: frames
 between processed ones are the real image with track boxes/ranges
 interpolated (`interpolate_result`), depth/entropy blended, seg/FCW/BEV from
@@ -231,7 +238,7 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   app from the test venv, as `drive` lacks sqlalchemy), `alembic/` +
   `alembic.ini` (paths via `%(here)s`), Dockerfile + compose (build context =
   repo root) and smoke scripts. Import `api` with `platform/` on the path:
-  pytest does this via `pythonpath`, `demo/app.py` appends it, and Docker sets
+  pytest does this via `pythonpath`, `demo/app.py` inserts it, and Docker sets
   `PYTHONPATH`. `worker.py` and `demo_storage.py` share `services/results_writer.py`
   (frame, detection and event rows).
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`; 003
@@ -256,7 +263,7 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (162 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (163 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`
@@ -264,6 +271,13 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
 
 ## Gotchas
 
+- Hugging Face Space: `scripts/build_space.py --out <dir outside the repo>`
+  copies the git-tracked files the demo needs (data, inference, models,
+  visualization, platform/api, demo clips) and writes the Space README header
+  (sdk gradio, `app_file: demo/app.py`), `requirements.txt`, `packages.txt`
+  (ffmpeg). The user uploads it with their own account (`hf upload ...
+  --repo-type space`); the repo can't be pushed as is (files > 10 MB outside
+  LFS in its history). `NEURALDRIVE_DEVICE=cpu` forces the app's device.
 - `demo/precomputed/*.mp4` must be regenerated after ANY pipeline change:
   `python scripts/precompute_demos.py --force` (~1.5 min for all three).
 - Detector evaluation (`scripts/evaluate.py --detectors fcos dfine`): the
@@ -275,7 +289,11 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near-range NIS was ~15 under 20 m;
   the cause was an overtaking car cut by the image side (not the hood), fixed
-  by `contact_visible`: now 2.5. Still don't tune noise on vid2 alone.
+  by `contact_visible`: now 2.5 at 8 Hz. At 10 Hz (12 Hz for vid2) it is
+  10.2 under 20 m, all from oncoming cars behind the concrete median (8-13 m
+  left): the wall hides their wheels, boxes end at its top. Not a filter
+  problem (a 30 m/s velocity prior changed nothing and added 2 noisy KITTI
+  false warnings). Still don't tune noise on vid2 alone.
 - The on-screen range sigma covers box noise only, not calibration or road
   shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
   prior. KITTI headline (GT boxes, per drive): true FOV + self-cal

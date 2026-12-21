@@ -6,11 +6,27 @@ import subprocess
 import tempfile
 
 
-def process_video(video_path, engine, max_frames=80, progress_callback=None):
+# KITTI tracking's rate, where the time to collision and the warning were
+# evaluated. Sampling by clip length instead (the old total // 80) processed a
+# one-minute upload at ~1 Hz, too slow for the range and scale filters.
+TARGET_HZ = 10.0
+MAX_FRAMES = 150          # 15 s at 10 Hz; longer videos are cut, not thinned
+
+
+def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
+    """(stride, frames to process): every stride-th frame, as near target_hz as
+    the source frame rate allows, and at most max_frames of them."""
+    stride = max(1, round(src_fps / target_hz))
+    n = (total_frames + stride - 1) // stride if total_frames > 0 else max_frames
+    return stride, min(max_frames, n)
+
+
+def process_video(video_path, engine, max_frames=MAX_FRAMES, progress_callback=None,
+                  target_hz=TARGET_HZ):
     """
-    Sample the video at uniform stride to stay within max_frames, then
-    return both results and the stride so the writer can reconstruct
-    smooth full-framerate output.
+    Run the engine on every stride-th frame (see `sampling`) from the start of
+    the video. Returns (results, source fps, stride); write_video uses the
+    stride to fill in the frames between.
     """
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -18,17 +34,16 @@ def process_video(video_path, engine, max_frames=80, progress_callback=None):
 
     src_fps  = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total    = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    stride   = max(1, total // max_frames)
+    stride, n_to_proc = sampling(src_fps, total, target_hz, max_frames)
 
     # Seconds between processed frames: needed to turn per-frame motion into m/s
     engine.reset(frame_dt=stride / src_fps)
     results   = []
     frame_num = 0
-    n_to_proc = min(max_frames, (total + stride - 1) // stride)
 
     pbar = tqdm(total=n_to_proc, desc="Processing frames")
 
-    while cap.isOpened() and len(results) < max_frames:
+    while cap.isOpened() and len(results) < n_to_proc:
         ret, bgr = cap.read()
         if not ret:
             break

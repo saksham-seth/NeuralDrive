@@ -63,7 +63,7 @@ def process_video_task(self, video_id: int, file_path: str) -> dict:
             db.commit()
 
             engine  = _get_drive_engine()
-            results, src_fps, stride = process_video(file_path, engine, max_frames=80)
+            results, src_fps, stride = process_video(file_path, engine)
 
             if not results:
                 raise RuntimeError("Inference produced no results")

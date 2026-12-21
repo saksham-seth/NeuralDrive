@@ -40,3 +40,13 @@ def test_missing_panels_fall_back_to_the_nearer_result():
     a, b = _res([]), _res([])
     a['uncertainty'] = None
     assert interpolate_result(a, b, 0.2, None)['uncertainty'] is None
+
+
+def test_sampling_keeps_the_rate_and_cuts_long_videos():
+    from inference.video import sampling
+    assert sampling(29.97, 396) == (3, 132)          # a 13 s clip: all of it, at 10 Hz
+    assert sampling(23.98, 263) == (2, 132)          # 12 Hz: the nearest the frame rate allows
+    stride, n = sampling(30.0, 30 * 60)              # one minute: the first 15 s, still at 10 Hz
+    assert (stride, n) == (3, 150) and n * stride / 30.0 == 15.0
+    assert sampling(5.0, 50) == (1, 50)              # slower than 10 Hz: every frame
+    assert sampling(30.0, 0)[1] == 150               # frame count unknown: up to the cap

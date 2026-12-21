@@ -129,3 +129,20 @@ def test_range_labels_never_cover_the_warning_object():
     assert has(FCW_COLORS['caution'])
     assert has(RANGE_LABEL_COLOR)                          # the car apart from the queue
     assert not img[118:140, 190:200].any()                 # left of the threat's label: nothing drawn
+
+
+def test_detection_tags_shrink_or_drop_instead_of_overlapping():
+    """A row of parked cars: no two tags overlap, the warning's object keeps its
+    full tag, and crowded ones fall back to '#id' before being left out."""
+    from visualization.camera import _overlaps, detection_tags
+    dets = [{'class_name': 'car', 'class_id': 0, 'track_id': i, 'world_z': 30.0 + i,
+             'box': [100 + 12 * i, 100, 130 + 12 * i, 120]} for i in range(8)]
+    tags = detection_tags(dets, {'track_id': 5, 'level': 'caution'})
+    rects = [r for r, _, _ in tags]
+    assert all(not _overlaps(r, rects[:k] + rects[k + 1:]) for k, r in enumerate(rects))
+    assert tags[0][1] == 'car #5'
+    assert any(text.startswith('#') for _, text, _ in tags)
+    assert len(tags) < len(dets)
+    apart = [{'class_name': 'car', 'class_id': 0, 'track_id': i, 'world_z': 20.0,
+              'box': [20 + 150 * i, 100, 60 + 150 * i, 130]} for i in range(3)]
+    assert [text for _, text, _ in detection_tags(apart)] == ['car #0', 'car #1', 'car #2']
