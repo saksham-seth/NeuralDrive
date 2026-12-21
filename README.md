@@ -64,13 +64,16 @@ KITTI objects under true calibration.
 
 | What | Value | Protocol | Status |
 |---|---|---|---|
-| Custom EfficientNet-B3 + FPN segmentation | 58.5% mIoU | Cityscapes val, labels downsampled to 256×512 (training-time metric) | from checkpoint; re-measuring |
-| SegFormer-B2 as run in the pipeline (256×512) | *pending* | Cityscapes val, 19 classes, full-resolution labels | `scripts/evaluate.py` |
-| D-FINE-M detector (zero-shot) vs legacy FCOS head | *pending* | COCO AP against instance-mask boxes, Cityscapes val, 7 classes (rider → person) | `scripts/evaluate.py` |
+| SegFormer-B2 as run in the pipeline (256×512) | 64.2% mIoU | Cityscapes val (500 images), 19 classes, predictions upsampled to full-resolution labels | measured |
+| SegFormer-B2 at native resolution (reference) | 79.9% mIoU | as above, 1024×2048 input (NVIDIA reports about 81%) | measured |
+| Custom EfficientNet-B3 + FPN segmentation (trained here) | 58.5% mIoU | as above, 256×512 | measured |
+| D-FINE-M detector, zero-shot | 31.4 AP / 47.9 AP50 | COCO-style AP against instance-mask boxes, Cityscapes val, 7 classes (rider → person) | measured |
+| Legacy FCOS head (trained on Cityscapes) | 8.6 AP / 19.0 AP50 | as above | measured |
 | Vehicle distance error, true FOV + self-calibration | 4.5% / 5.4% / 8.8% / 14.4% | median relative error at 0–10 / 10–20 / 20–40 / 40+ m; KITTI, 13,749 vehicles, ground-truth boxes (table below) | measured |
 | Same, with the demo's 90° FOV guess | 13–14% under 40 m, 18% beyond | as above; a constant −13% scale (KITTI's lens is 81.5°) | measured |
 | Distance error with detected boxes | *pending* | as above, D-FINE boxes matched at IoU ≥ 0.5 | needs the KITTI images |
-| Coverage of distance / TTC intervals | *pending* | split conformal calibration on KITTI, held-out sequences | Phase 3 |
+| Coverage of 90% distance intervals (vehicles) | 75–97% per held-out day | split conformal on KITTI, ground-truth boxes, true FOV, one recording day held out at a time ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | in progress |
+| Coverage of TTC intervals | *pending* | needs ground-truth velocity | Phase 3 |
 | Throughput | 0.22 s / frame | end to end, 1080p input, Apple M3 Pro (MPS) | measured |
 
 **Distance on KITTI.** All 7,481 training frames; 13,749 vehicles (KITTI "moderate": box ≥ 25 px,
@@ -102,8 +105,19 @@ to each vehicle's nearest bottom corner. Cells: median relative error (median bi
 - Each set-up's estimator here sees hundreds of frames. A short clip gives it fewer cars to fit,
   and early frames use the priors.
 
-NVIDIA reports about 81% mIoU for SegFormer-B2 at 1024×1024. The pipeline runs it at 256×512,
-so expect a lower number; the evaluation script measures both resolutions.
+**Segmentation and detection on Cityscapes val.** Full tables (per class, recall by object size)
+in [`results/phase0/cityscapes_val.md`](results/phase0/cityscapes_val.md).
+
+- SegFormer-B2 at native resolution scores 79.9% against NVIDIA's reported ~81%, which checks the
+  evaluation. The pipeline runs it at 256×512 for speed (94 ms vs 2.1 s per image) and pays
+  15.7 points, mostly on thin and small classes (pole 41.6 vs 68.5, traffic light 45.4 vs 75.1).
+  Segmentation is shown on screen; no number in the warning depends on it.
+- D-FINE has never seen Cityscapes and still scores 3.7× the AP of the FCOS head trained on it.
+  At its operating threshold it finds 75% of objects 16–48 px tall (FCOS: 11%) and 31% under
+  16 px (FCOS: none). Weak classes: train (15.8 AP50, 23 boxes) and truck (29.2).
+- Found by this evaluation: the D-FINE checkpoint names COCO's motorcycle class "motorbike", so
+  the pipeline had never reported a motorcycle (AP50 0.0). Fixed: 45.0 AP50, and the detector
+  now refuses to load if any class goes unmapped.
 
 **Tracking on the sample clips.** These clips have no tracking ground truth, so these are proxies
 for fragmentation and noise, not accuracy (`scripts/tracking_report.py`; 80 processed frames per

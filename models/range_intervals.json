@@ -1,0 +1,34 @@
+{
+  "description": "Range interval Z * exp(+/- q * sqrt(1 + (Z / z0)^2)) per object group and coverage level. Written by scripts/calibrate_range_intervals.py.",
+  "data": "KITTI object training (7,481 frames), ground-truth boxes, true focal length, online horizon + camera-height self-calibration",
+  "valid_when": "the focal length (HFOV) is right; a guessed FOV adds a scale error not covered",
+  "held_out_coverage": {
+    "vehicle": {
+      "0.68": 0.4979612640163099,
+      "0.9": 0.7774865297801078
+    },
+    "pedestrian": {
+      "0.68": 0.7110320284697509,
+      "0.9": 0.8640569395017793
+    }
+  },
+  "groups": {
+    "vehicle": {
+      "z0_m": 13.625164935158033,
+      "q": {
+        "0.68": 0.056872298510628846,
+        "0.9": 0.10245490262203996
+      },
+      "n": 13734
+    },
+    "pedestrian": {
+      "z0_m": 12.357779583078019,
+      "q": {
+        "0.68": 0.07245288729327817,
+        "0.9": 0.13538905166915974
+      },
+      "n": 2810
+    }
+  },
+  "created": "2026-12-21T10:18:14+00:00"
+}

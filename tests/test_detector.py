@@ -11,7 +11,7 @@ import torch
 
 from data.class_info import DET_CLASS_NAMES
 from models.detector import (
-    COCO_TO_PIPELINE, _patch_mps_position_embeddings, is_ego_vehicle,
+    COCO_TO_PIPELINE, _patch_mps_position_embeddings, is_ego_vehicle, label_map_from_config,
     to_pipeline_detections,
 )
 
@@ -23,6 +23,24 @@ LABEL_MAP = {0: PERSON, 2: CAR, 7: TRUCK}
 def test_coco_mapping_covers_pipeline_classes_except_rider():
     mapped = set(COCO_TO_PIPELINE.values())
     assert mapped == set(DET_CLASS_NAMES) - {'rider'}
+
+
+# id2label of ustc-community/dfine-medium-obj2coco, first nine classes
+DFINE_ID2LABEL = {0: 'person', 1: 'bicycle', 2: 'car', 3: 'motorbike', 4: 'aeroplane',
+                  5: 'bus', 6: 'train', 7: 'truck', 8: 'boat'}
+
+
+def test_dfine_checkpoint_labels_map_every_pipeline_class():
+    """The checkpoint says 'motorbike': motorcycles were silently dropped."""
+    m = label_map_from_config(DFINE_ID2LABEL)
+    assert DET_CLASS_NAMES[m[3]] == 'motorcycle'
+    assert {DET_CLASS_NAMES[i] for i in m.values()} == set(DET_CLASS_NAMES) - {'rider'}
+
+
+def test_unmapped_pipeline_class_fails_loudly():
+    id2label = {k: v for k, v in DFINE_ID2LABEL.items() if v != 'motorbike'}
+    with pytest.raises(ValueError, match='motorcycle'):
+        label_map_from_config(id2label)
 
 
 def test_mapping_threshold_and_order():

@@ -86,8 +86,12 @@ def road_plane_per_setup(root, frames):
     return {k: fit_road_plane(*np.array(v).T) for k, v in pts.items() if len(v) >= 20}
 
 
-def evaluate(root, frames, modes, device=None):
-    records = {m: {g: {'gt': [], 'pred': [], 'sigma': [], 'valid': []} for g in GROUPS} for m in modes}
+def evaluate(root, frames, modes, device=None, return_records=False):
+    """Summary dict; with return_records, also the per-object records:
+    records[mode][group] = lists of gt, pred, sigma, valid, setup (camera
+    set-up index, as in out['camera_setups']) and frame id."""
+    records = {m: {g: {k: [] for k in ('gt', 'pred', 'sigma', 'valid', 'setup', 'frame')}
+                   for g in GROUPS} for m in modes}
     det_total = {g: [] for g in GROUPS}          # GT ranges of all eligible objects, for recall
     detector = None
     if 'detected' in modes:
@@ -135,7 +139,8 @@ def evaluate(root, frames, modes, device=None):
         true_cam = camera_from_calib(P2, crop)
         prior_cam = CameraModel.from_prior(crop, PRIOR_HFOV, PRIOR_HEIGHT)
         key = calib_group_key(P2)
-        setup = setups.setdefault(key, {'fx': round(float(P2[0, 0]), 2), 'n_frames': 0,
+        setup = setups.setdefault(key, {'index': len(setups), 'fx': round(float(P2[0, 0]), 2),
+                                        'n_frames': 0,
                                         'image_size': [W, H], 'true_hfov_deg': hfov_deg(P2, W),
                                         'principal_point_row': true_cam.horizon_v})
         setup['n_frames'] += 1
@@ -177,6 +182,7 @@ def evaluate(root, frames, modes, device=None):
                 r = records[m][g]
                 r['gt'].append(nearest_range(o)); r['pred'].append(z)
                 r['sigma'].append(sz); r['valid'].append(ok)
+                r['setup'].append(setup['index']); r['frame'].append(fid)
 
         if detector is not None:
             src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
@@ -200,6 +206,7 @@ def evaluate(root, frames, modes, device=None):
                     r = records['detected'][g]
                     r['gt'].append(nearest_range(gts[gi])); r['pred'].append(z)
                     r['sigma'].append(sz); r['valid'].append(ok)
+                    r['setup'].append(setup['index']); r['frame'].append(fid)
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(frames)} frames, {time.time() - t0:.0f} s", flush=True)
 
@@ -224,7 +231,7 @@ def evaluate(root, frames, modes, device=None):
             {**st, 'final_horizon_row': {m: h.value for (k, m), h in horizons.items() if k == key},
              'final_camera_height_m': {m: h.height_m for (k, m), h in horizons.items() if k == key}}
             for key, st in sorted(setups.items(), key=lambda kv: -kv[1]['n_frames'])]
-    return out
+    return (out, records) if return_records else out
 
 
 def to_markdown(res):

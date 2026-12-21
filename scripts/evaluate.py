@@ -110,7 +110,9 @@ def to_markdown(res):
     L = []
     L.append(f"# Phase 0 benchmark: Cityscapes {res['split']} ({res['n_images']} images)\n")
     L.append(f"Run {res['timestamp']} on {res['device']} ({res['machine']}). "
-             f"Checkpoint: `{res['checkpoint']}`.\n")
+             f"Checkpoint: `{res['checkpoint']}`."
+             + "".join(f" Re-run {u['timestamp']}: {', '.join(u['rerun'])}." for u in res.get('updates', []))
+             + "\n")
     if res.get('segmentation'):
         L.append("## Segmentation (19 classes)\n")
         L.append("| Model | mIoU (standard, full-res labels) | mIoU (legacy, 256x512 labels) | ms / image |")
@@ -176,6 +178,8 @@ def main():
     ap.add_argument('--detectors', nargs='+', default=list(DETECTORS), choices=DETECTORS)
     ap.add_argument('--device', default='auto')
     ap.add_argument('--out', default='results/phase0')
+    ap.add_argument('--update', action='store_true',
+                    help='re-run only the models selected and keep the others from the existing results file')
     args = ap.parse_args()
 
     device = pick_device(args.device)
@@ -279,7 +283,20 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     stem = f"cityscapes_{args.split}" + (f"_first{args.limit}" if args.limit else "")
-    with open(os.path.join(args.out, stem + '.json'), 'w') as f:
+    path = os.path.join(args.out, stem + '.json')
+    if args.update and os.path.exists(path):
+        with open(path) as f:
+            old = json.load(f)
+        if old['n_images'] != res['n_images']:
+            sys.exit(f"--update: {path} has {old['n_images']} images, this run {res['n_images']}")
+        for section in ('segmentation', 'detection'):
+            kept = {k: v for k, v in old.get(section, {}).items() if k not in res.get(section, {})}
+            if kept or section in res:
+                res[section] = {**kept, **res.get(section, {})}
+        res['updates'] = old.get('updates', []) + [
+            {'timestamp': res['timestamp'], 'rerun': seg_models + detectors}]
+        res['timestamp'] = old['timestamp']
+    with open(path, 'w') as f:
         json.dump(res, f, indent=2)
     md = to_markdown(res)
     with open(os.path.join(args.out, stem + '.md'), 'w') as f:

@@ -28,15 +28,18 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (106 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (114 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
   M3 Pro (MPS).
 - Evaluation: `scripts/evaluate.py --root data/cityscapes [--limit N]` ->
   `results/phase0/`. Metrics live in `evaluation/metrics.py` (dataset-level
-  confusion matrix; COCO AP with 101-point interpolation). Cityscapes is not
-  downloaded yet (needs `leftImg8bit/`, `gtFine/`, `camera/` under `data/cityscapes`).
+  confusion matrix; COCO AP with 101-point interpolation). Cityscapes
+  (`leftImg8bit/`, `gtFine/`, `camera/`) is in `data/cityscapes` (git-ignored).
+  Full val run ~23 min (SegFormer at native res is 2 s/image);
+  `--skip ... --detectors dfine --update` re-runs one model and keeps the rest.
+  Measured: SegFormer 64.2 mIoU at 256x512, D-FINE 31.4 AP zero-shot.
 - Distance: `scripts/evaluate_kitti.py --root data/kitti` -> `results/phase2/`
   (helpers in `evaluation/kitti.py`). `training/{label_2,calib}` run every
   GT-box mode; without `image_2` the image size per calibration group is read
@@ -62,7 +65,9 @@ architecture changes. The audit, research survey and plan live in
    squashed; aspect-preserving 640x1280 found fewer objects and was 1.6x
    slower), ~75 ms on MPS. The engine asks for scores down to the tracker's
    low threshold (0.1); only >= 0.5 starts tracks or votes for the horizon.
-   COCO -> 8 pipeline classes (no 'rider'). `to_pipeline_detections` drops
+   COCO -> 8 pipeline classes (no 'rider'); `label_map_from_config` raises if a
+   class is unmapped (this checkpoint spells motorcycle 'motorbike', which was
+   silently dropped until 2026-12-21). `to_pipeline_detections` drops
    same-`CLASS_GROUP` duplicates at IoU > 0.7: HF post-processing returns one
    DETR query as both 'car' and 'truck' (32% of raw boxes on the clips).
    Boxes come back as floats in the 256x512 frame; range uses the float box,
@@ -154,9 +159,17 @@ writes output with linear cross-fades between processed frames.
   `PYTHONPATH`. `worker.py` and `demo_storage.py` duplicate the save logic.
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`.
 - `evaluation/`: `metrics.py` (mIoU, COCO AP), `kitti.py` (label/calib
-  parsing, nearest-corner GT, crop mapping, range-error summary).
-- `tests/` is pytest (106 tests: `test_geometry`, `test_metrics`,
-  `test_detector`, `test_tracker`, `test_kitti`, `test_engine_helpers`, plus
+  parsing, nearest-corner GT, crop mapping, road-plane fit, range-error
+  summary), `conformal.py` (split conformal range intervals: shape
+  sqrt(1 + (Z/z0)^2), quantile, coverage).
+- Phase 3 intervals: `scripts/calibrate_range_intervals.py` -> `results/phase3/`
+  and `models/range_intervals.json` (per group: z0, q at 68/90%). Calibrated
+  on GT boxes with the TRUE FOV; held-out-day coverage is 75-97% at 90%; with
+  the FOV guessed it drops to 62%. Not wired into the engine yet. Keep the
+  box-noise sigma for the Kalman filter: the interval error (road shape,
+  horizon) persists over a track, so it does not belong in R.
+- `tests/` is pytest (114 tests: `test_geometry`, `test_metrics`,
+  `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_engine_helpers`, plus
   `test_api` and `test_event_detector` for the platform). `scripts/test_*.py`
   are manual smoke scripts.
 - Empty placeholder files: `scripts/{export_onnx,run_inference}.py`.

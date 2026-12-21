@@ -35,11 +35,28 @@ DEFAULT_DETECTOR = 'ustc-community/dfine-medium-obj2coco'
 DEFAULT_THRESHOLD = 0.5
 INPUT_SIZE = (640, 640)   # (H, W) the checkpoints were trained at
 
-# COCO label name -> pipeline class name (DET_CLASS_NAMES)
+# COCO label name -> pipeline class name (DET_CLASS_NAMES). Checkpoints spell
+# COCO class 3 differently: the D-FINE obj2coco configs say 'motorbike' (VOC
+# style), others 'motorcycle'. Until 2026-12-21 only 'motorcycle' was listed,
+# so the pipeline never reported a motorcycle (Cityscapes AP50 0.0).
 COCO_TO_PIPELINE = {
     'person': 'person', 'bicycle': 'bicycle', 'car': 'car',
-    'motorcycle': 'motorcycle', 'bus': 'bus', 'train': 'train', 'truck': 'truck',
+    'motorcycle': 'motorcycle', 'motorbike': 'motorcycle',
+    'bus': 'bus', 'train': 'train', 'truck': 'truck',
 }
+
+
+def label_map_from_config(id2label) -> dict:
+    """Checkpoint label id -> pipeline class id. Raises if a pipeline class
+    (other than 'rider', which COCO lacks) has no label in the checkpoint."""
+    name_to_id = {n: i for i, n in enumerate(DET_CLASS_NAMES)}
+    label_map = {int(k): name_to_id[COCO_TO_PIPELINE[v]]
+                 for k, v in id2label.items() if v in COCO_TO_PIPELINE}
+    missing = set(DET_CLASS_NAMES) - {'rider'} - {DET_CLASS_NAMES[i] for i in label_map.values()}
+    if missing:
+        raise ValueError(f"checkpoint has no label for pipeline classes {sorted(missing)}; "
+                         f"add its spelling to COCO_TO_PIPELINE")
+    return label_map
 
 # Classes a detector confuses with each other: one physical object, one box.
 CLASS_GROUP = {'car': 'vehicle', 'truck': 'vehicle', 'bus': 'vehicle', 'train': 'vehicle',
@@ -175,11 +192,7 @@ class Detector:
         self.processor = AutoImageProcessor.from_pretrained(model_id)
         self.model = AutoModelForObjectDetection.from_pretrained(model_id).to(self.device).eval()
 
-        name_to_id = {n: i for i, n in enumerate(DET_CLASS_NAMES)}
-        self.label_map = {
-            int(k): name_to_id[COCO_TO_PIPELINE[v]]
-            for k, v in self.model.config.id2label.items() if v in COCO_TO_PIPELINE
-        }
+        self.label_map = label_map_from_config(self.model.config.id2label)
         self._norm = None
         if getattr(self.processor, 'do_normalize', False):
             mean = torch.tensor(self.processor.image_mean, device=self.device).view(1, 3, 1, 1)

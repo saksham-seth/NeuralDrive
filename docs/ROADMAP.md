@@ -205,7 +205,7 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 
 ### Phases
 
-**Phase 0: honest baseline.** *Mostly done.*
+**Phase 0: honest baseline.** *Done.*
 
 > Done (2026-12-21):
 > - Evaluation harness: `scripts/evaluate.py` and `evaluation/metrics.py`
@@ -220,11 +220,16 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Headline cuts: scene tag and lane status removed everywhere (migration 002);
 >   FastAPI/Celery/Postgres moved to `platform/`. 50 tests pass.
 >
-> Remaining:
-> - Run `python scripts/evaluate.py --root data/cityscapes` once Cityscapes
->   (gtFine, leftImg8bit, camera) is downloaded, and put the numbers in the README.
-> - Optional: check `HorizonEstimator` against the true pitch in Cityscapes
->   `camera/` JSONs.
+> Measured (Cityscapes val, 500 images; `results/phase0/cityscapes_val.md`):
+> - SegFormer-B2 64.2 mIoU at 256x512 (79.9 native; NVIDIA reports ~81).
+>   Custom seg head 58.5 (the old claim holds under the standard protocol).
+> - D-FINE-M zero-shot 31.4 AP / 47.9 AP50 vs Cityscapes-trained FCOS 8.6 / 19.0.
+> - Bug found: the D-FINE checkpoint says 'motorbike', the class map said
+>   'motorcycle', so motorcycles were never reported (AP50 0.0 -> 45.0 fixed).
+>   `label_map_from_config` now raises on any unmapped class.
+>
+> Optional: check `HorizonEstimator` against the true pitch in Cityscapes
+> `camera/` JSONs.
 
 **Phase 1: detection and tracking that hold up on dashcam video (2-3 weeks)**
 
@@ -324,6 +329,23 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 - Optional: scale-change TTC (`dt / (s - 1)`), which needs no calibration.
 
 **Phase 3: collision warnings with honest uncertainty (2 weeks)**
+
+> Started 2026-12-21: range intervals.
+> - The sigma model (box noise) is the right input for the Kalman filter but
+>   the wrong width for an interval: on KITTI the real error grows 3.3x from
+>   near to far while sigma grows 1.6x. The persistent error is the road
+>   under the object (~6% floor) plus horizon error (~3 px, linear in range).
+> - Interval: Z * exp(+/- q sqrt(1 + (Z/z0)^2)), z0 and q by split conformal
+>   (`evaluation/conformal.py`, `scripts/calibrate_range_intervals.py`,
+>   constants in `models/range_intervals.json`; not yet shown in the demo).
+> - Held out by recording day (true FOV, GT boxes), 90% intervals cover
+>   75-97% of vehicles: the main day has larger road-shape errors than the
+>   three small days predict. Coverage is even across range bins, so the
+>   shape is right and the scale shifts between days.
+> - With the FOV guessed, 90% intervals cover 62%: intervals need a known FOV.
+> - Next: per-drive self-calibration and leave-drives-out testing (needs the
+>   KITTI object devkit's frame-to-drive mapping, 1 MB); recalibrate on
+>   detected boxes (Cityscapes 3D, a small download); then the FCW display.
 - Replace the hand-tuned risk score and the scene-summary text with a
   **forward-collision warning**: TTC per in-path track, warn below a threshold
   (e.g. 2.5 s), shown as "TTC 2.1 s (1.6-2.8)".
@@ -361,8 +383,7 @@ NVIDIA non-commercial.
 
 ## 5. Immediate next steps
 
-1. **Phase 0 numbers:** once Cityscapes is extracted into `data/cityscapes/`,
-   run `python scripts/evaluate.py --root data/cityscapes` and fill in the README.
+1. ~~Phase 0 numbers.~~ Done.
 2. ~~KITTI with ground-truth boxes.~~ Done (above). The detected-box mode
    needs the left colour images (12 GB, about 0.5 Mbit/s from the KITTI
    server in a browser) in `data/kitti/training/image_2`.
