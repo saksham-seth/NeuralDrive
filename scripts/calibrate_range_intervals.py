@@ -6,12 +6,15 @@ ground-truth 2D boxes, ranged with the true focal length and the online
 horizon + camera-height self-calibration (evaluate_kitti.py's
 'truefov_selfcal'). Model and method: evaluation/conformal.py.
 
-Test: leave one recording day out. KITTI's training frames come from four
-recording days, each with its own rectified camera and roads. For each day,
-fit the interval on the other three and measure coverage on it; a new day
-is a new camera, as a new dashcam would be. Vehicles and pedestrians are
-calibrated separately (they sit on different surfaces: pedestrians on
-pavements).
+The online calibration runs per drive (141 drives, each as a video), using
+the object devkit's frame-to-drive mapping. Two held-out tests:
+  - drives: 10-fold cross-validation with whole drives held out, i.e. a new
+    video from a camera seen before. Also reported: the share of held-out
+    drives (with enough objects) whose own coverage falls well short.
+  - days: leave one recording day out. Each day has its own rectified
+    camera and roads, so a held-out day is a new camera.
+Vehicles and pedestrians are calibrated separately (they sit on different
+surfaces: pedestrians on pavements).
 
 Also measured: the same intervals with the focal length guessed (the demo's
 90 deg HFOV prior), where a camera-specific scale error is added that the
@@ -37,17 +40,28 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from evaluate_kitti import GROUPS, evaluate
 from evaluation import conformal
-from evaluation.kitti import list_frames
+from evaluation.kitti import list_frames, load_drive_mapping
 
 LEVELS = (0.68, 0.9)
 KNOWN_FOV, UNKNOWN_FOV = 'truefov_selfcal', 'prior_selfcal'
 MIN_HELD_OUT = 100          # objects; smaller held-out days are reported but not pooled
+N_DRIVE_FOLDS = 10
+MIN_DRIVE_OBJECTS = 20      # drives with fewer objects are left out of the per-drive spread
+SHORTFALL = 0.1             # a drive "falls short" if its coverage is below nominal minus this
 
 
 def _arrays(rec):
     r = {k: np.asarray(v) for k, v in rec.items()}
     ok = r['valid'].astype(bool) & (r['pred'] > 0)
-    return r['pred'][ok].astype(float), r['gt'][ok].astype(float), r['setup'][ok].astype(int)
+    return (r['pred'][ok].astype(float), r['gt'][ok].astype(float), r['setup'][ok].astype(int),
+            r['drive'][ok])
+
+
+def _drive_folds(drive, k=N_DRIVE_FOLDS, seed=0):
+    """Fold index per object: whole drives assigned to k folds at random."""
+    names = np.unique(drive)
+    fold_of = dict(zip(names, np.random.default_rng(seed).permutation(len(names)) % k))
+    return np.array([fold_of[d] for d in drive])
 
 
 def _pooled(z_hat, z_true, z0, q):
@@ -66,13 +80,37 @@ def _summarise(z_hat, inside, width, bins=conformal.DEFAULT_BINS):
     return out
 
 
-def run(root):
-    res, rec = evaluate(root, list_frames(root), [KNOWN_FOV, UNKNOWN_FOV], return_records=True)
+def _drive_cv(z_hat, z_true, drive):
+    """10-fold CV over drives: pooled coverage by range, and the spread of
+    coverage across individual held-out drives."""
+    fold = _drive_folds(drive)
+    out = {}
+    for lv in LEVELS:
+        inside = np.zeros(len(z_hat), bool); width = np.zeros(len(z_hat))
+        for f in range(N_DRIVE_FOLDS):
+            test = fold == f
+            if not test.any():
+                continue
+            fit = conformal.calibrate(z_hat[~test], z_true[~test], levels=(lv,))
+            inside[test], width[test] = _pooled(z_hat[test], z_true[test], fit['z0_m'], fit['q'][f'{lv:g}'])
+        per_drive = [inside[drive == d].mean() for d in np.unique(drive)
+                     if (drive == d).sum() >= MIN_DRIVE_OBJECTS]
+        out[f'{lv:g}'] = {**_summarise(z_hat, inside, width),
+                          'drives': {'n': len(per_drive),
+                                     'median_coverage': float(np.median(per_drive)),
+                                     'share_short': float(np.mean(np.array(per_drive) < lv - SHORTFALL))}}
+    return out
+
+
+def run(root, devkit):
+    drives = load_drive_mapping(devkit)
+    res, rec = evaluate(root, list_frames(root), [KNOWN_FOV, UNKNOWN_FOV], return_records=True,
+                        drives=drives)
     setups = {s['index']: s for s in res['camera_setups']}
-    out = {'groups': {}, 'camera_setups': res['camera_setups']}
+    out = {'groups': {}, 'camera_setups': res['camera_setups'], 'calibration_unit': 'drive'}
     final = {}
     for g in GROUPS:
-        z_hat, z_true, day = _arrays(rec[KNOWN_FOV][g])
+        z_hat, z_true, day, drive = _arrays(rec[KNOWN_FOV][g])
         folds, pooled = [], {lv: ([], [], []) for lv in LEVELS}
         for d in sorted(np.unique(day)):
             test, cal = day == d, day != d
@@ -90,10 +128,11 @@ def run(root):
 
         fit_all = conformal.calibrate(z_hat, z_true, levels=LEVELS)
         final[g] = fit_all
-        zu, tu, _ = _arrays(rec[UNKNOWN_FOV][g])
+        zu, tu, _, _ = _arrays(rec[UNKNOWN_FOV][g])
         unknown = {f'{lv:g}': conformal.coverage(zu, tu, fit_all['z0_m'], fit_all['q'][f'{lv:g}'])
                    for lv in LEVELS}
         out['groups'][g] = {
+            'drive_cv': _drive_cv(z_hat, z_true, drive),
             'folds': folds,
             'held_out_pooled': {f'{lv:g}': _summarise(*(np.concatenate(a) for a in pooled[lv]))
                                 for lv in LEVELS if pooled[lv][0]},
@@ -104,13 +143,30 @@ def run(root):
 
 
 def to_markdown(out):
-    L = ["# Calibrated range intervals (KITTI, leave one recording day out)\n",
-         "Ranges from ground-truth boxes with the true focal length and online self-calibration. "
-         "Interval: Z * exp(+/- q * sqrt(1 + (Z / z0)^2)), split conformal on the other days "
-         "(evaluation/conformal.py). Nominal coverage: " + ", ".join(f"{100 * lv:g}%" for lv in LEVELS)
-         + f". Days with fewer than {MIN_HELD_OUT} objects are listed but not pooled.\n"]
+    L = ["# Calibrated range intervals (KITTI: held-out drives and held-out days)\n",
+         "Ranges from ground-truth boxes with the true focal length and online self-calibration "
+         "per drive. Interval: Z * exp(+/- q * sqrt(1 + (Z / z0)^2)), z0 and q by split conformal "
+         "on the training part of each split (evaluation/conformal.py). Nominal coverage: "
+         + ", ".join(f"{100 * lv:g}%" for lv in LEVELS) + ". Held-out drives: a new video from a "
+         "camera seen in calibration. Held-out days: a new camera. A drive is 'short' when its own "
+         f"coverage is more than {100 * SHORTFALL:g} points below nominal (drives with at least "
+         f"{MIN_DRIVE_OBJECTS} objects). Days with fewer than {MIN_HELD_OUT} objects are listed but "
+         "not pooled.\n"]
     for g, d in out['groups'].items():
         L.append(f"\n## {g.capitalize()}s\n")
+        cv = d['drive_cv']
+        bins = list(next(iter(cv.values())))
+        bins = [b for b in bins if b != 'drives']
+        L.append(f"Held-out drives ({N_DRIVE_FOLDS}-fold over drives), by estimated range:\n")
+        L.append("| Level | " + " | ".join(bins) + " | Drives short by > 10 points |")
+        L.append("|---|" + "---|" * len(bins) + "---|")
+        for lv, per in cv.items():
+            L.append(f"| {100 * float(lv):g}% | " + " | ".join(
+                f"{100 * per[b]['coverage']:.1f}% (width {100 * per[b]['rel_width']:.0f}%, n={per[b]['n']})"
+                if per[b]['n'] else "-" for b in bins)
+                + f" | {100 * per['drives']['share_short']:.0f}% of {per['drives']['n']} "
+                  f"(median drive {100 * per['drives']['median_coverage']:.0f}%) |")
+        L.append("\nHeld-out recording days (a new camera):\n")
         L.append("| Held-out day (fx) | Objects | z0 | " + " | ".join(
             f"Coverage at {100 * lv:g}% (width)" for lv in LEVELS) + " |")
         L.append("|---|---|---|" + "---|" * len(LEVELS))
@@ -140,11 +196,12 @@ def to_markdown(out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', default='data/kitti')
+    ap.add_argument('--devkit', default='data/kitti/devkit_object')
     ap.add_argument('--out', default='results/phase3')
     ap.add_argument('--model-out', default='models/range_intervals.json')
     args = ap.parse_args()
 
-    out, final = run(args.root)
+    out, final = run(args.root, args.devkit)
     stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
     out['timestamp'] = stamp
     os.makedirs(args.out, exist_ok=True)
@@ -157,10 +214,11 @@ def main():
     model = {
         'description': "Range interval Z * exp(+/- q * sqrt(1 + (Z / z0)^2)) per object group and "
                        "coverage level. Written by scripts/calibrate_range_intervals.py.",
-        'data': "KITTI object training (7,481 frames), ground-truth boxes, true focal length, "
-                "online horizon + camera-height self-calibration",
+        'data': "KITTI object training (7,481 frames, 141 drives), ground-truth boxes, true focal "
+                "length, online horizon + camera-height self-calibration per drive",
         'valid_when': "the focal length (HFOV) is right; a guessed FOV adds a scale error not covered",
-        'held_out_coverage': {g: {lv: per['all']['coverage'] for lv, per in d['held_out_pooled'].items()}
+        'held_out_coverage': {g: {'drives_10fold': {lv: per['all']['coverage'] for lv, per in d['drive_cv'].items()},
+                                  'days_pooled': {lv: per['all']['coverage'] for lv, per in d['held_out_pooled'].items()}}
                               for g, d in out['groups'].items()},
         'groups': {g: {'z0_m': f['z0_m'], 'q': f['q'], 'n': f['n']} for g, f in final.items()},
         'created': stamp,

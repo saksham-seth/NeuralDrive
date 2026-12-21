@@ -200,6 +200,7 @@ class Track:
         self.accel_std = accel_std
         self.nis_log = nis_log
         self.history = []
+        self.range_offset_m = 0.0          # contact offset in the range state (m)
         self._vote(det)
         self._update_range(det)
 
@@ -231,6 +232,7 @@ class Track:
         m = self._measurement(det)
         if m is None:
             return
+        self.range_offset_m = det.get('range_offset_m', 0.0)
         if self.range_kf is None:
             self.range_kf = RangeKF(m[0], m[1], accel_std=self.accel_std)
         else:
@@ -384,10 +386,12 @@ class Tracker:
         Re-express every track's range state after the camera height or
         horizon estimate changed, so a calibration update is not read as motion.
 
-        A track at range Z was measured from a box bottom y2 with
-        y2 - v_old = f c_old / Z, so under the new calibration it is at
-        Z' = c_new / (c_old / Z - (v_new - v_old) / f). Lateral position scales
-        by Z' / Z. Velocities and covariances go through the Jacobian.
+        A track at range Z was measured from a box bottom y2 whose ground range
+        is G = Z + d (d = the track's contact offset), with
+        y2 - v_old = f c_old / G, so under the new calibration
+        G' = c_new / (c_old / G - (v_new - v_old) / f) and Z' = G' - d.
+        Lateral position scales by Z' / Z. Velocities and covariances go
+        through the Jacobian, dZ'/dZ = (c_old / c_new) (G' / G)^2.
         """
         if height_old == height_new and horizon_old == horizon_new:
             return
@@ -397,16 +401,19 @@ class Tracker:
             if kf is None:
                 continue
             x, z, vx, vz = kf.x
-            denom = height_old / max(z, 1e-3) - dv
+            d = t.range_offset_m
+            g = max(z + d, 1e-3)
+            denom = height_old / g - dv
             if denom <= 1e-6:              # would now sit above the horizon: leave it
                 continue
-            z_new = height_new / denom
-            s = z_new / z                  # dX'/dX
-            jz = (height_old / height_new) * s * s   # dZ'/dZ
+            sg = (height_new / denom) / g  # G' / G
+            z_new = g * sg - d
+            s = z_new / max(z, 1e-3)       # dX'/dX
+            jz = (height_old / height_new) * sg * sg   # dZ'/dZ
             J = np.diag([s, jz, s, jz])
             kf.x = np.array([x * s, z_new, vx * s, vz * jz])
             kf.P = J @ kf.P @ J.T
-            t.history = [(hx * s, hz * s) for hx, hz in t.history]
+            t.history = [(hx * s, (hz + d) * sg - d) for hx, hz in t.history]
 
     # ── Accessors used by the trajectory predictor and tests ───────────────
     def _by_id(self, track_id):

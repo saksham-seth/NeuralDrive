@@ -1,34 +1,46 @@
 {
   "description": "Range interval Z * exp(+/- q * sqrt(1 + (Z / z0)^2)) per object group and coverage level. Written by scripts/calibrate_range_intervals.py.",
-  "data": "KITTI object training (7,481 frames), ground-truth boxes, true focal length, online horizon + camera-height self-calibration",
+  "data": "KITTI object training (7,481 frames, 141 drives), ground-truth boxes, true focal length, online horizon + camera-height self-calibration per drive",
   "valid_when": "the focal length (HFOV) is right; a guessed FOV adds a scale error not covered",
   "held_out_coverage": {
     "vehicle": {
-      "0.68": 0.4979612640163099,
-      "0.9": 0.7774865297801078
+      "drives_10fold": {
+        "0.68": 0.682697904540163,
+        "0.9": 0.90046565774156
+      },
+      "days_pooled": {
+        "0.68": 0.5929860302677532,
+        "0.9": 0.8705616996507567
+      }
     },
     "pedestrian": {
-      "0.68": 0.7110320284697509,
-      "0.9": 0.8640569395017793
+      "drives_10fold": {
+        "0.68": 0.6551601423487544,
+        "0.9": 0.8462633451957295
+      },
+      "days_pooled": {
+        "0.68": 0.7120996441281139,
+        "0.9": 0.8444839857651245
+      }
     }
   },
   "groups": {
     "vehicle": {
-      "z0_m": 13.625164935158033,
+      "z0_m": 16.56320644976515,
       "q": {
-        "0.68": 0.056872298510628846,
-        "0.9": 0.10245490262203996
+        "0.68": 0.06342996410409711,
+        "0.9": 0.11843431940040394
       },
-      "n": 13734
+      "n": 13744
     },
     "pedestrian": {
-      "z0_m": 12.357779583078019,
+      "z0_m": 5.658871824840108,
       "q": {
-        "0.68": 0.07245288729327817,
-        "0.9": 0.13538905166915974
+        "0.68": 0.05079979466081355,
+        "0.9": 0.09645469127219362
       },
       "n": 2810
     }
   },
-  "created": "2026-12-21T10:18:14+00:00"
+  "created": "2026-12-21T11:03:05+00:00"
 }

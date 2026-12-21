@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 from models.geometry import (
-    MAX_RANGE_M, CameraModel, HorizonEstimator, compute_crop,
+    MAX_RANGE_M, MIN_RANGE_M, CONTACT_OFFSET_M, CameraModel, HorizonEstimator, compute_crop,
+    contact_offset_m,
 )
 from models.prediction.trajectory import TrajectoryPredictor
 
@@ -184,3 +185,29 @@ def test_trajectory_uses_frame_interval():
     traj = pred.predict(history, frame_dt=0.2)[0]
     assert traj[0][1] == pytest.approx(25.0 - 2.5)
     assert traj[-1][1] == pytest.approx(25.0 - 2.5 * 4)
+
+
+# ── Contact offset ───────────────────────────────────────────────────────────
+
+def test_contact_offset_moves_the_range_to_the_nearest_point(cam):
+    """The box bottom is the lowest visible point, d metres behind the nearest
+    corner: subtracting d gives the corner. Noise is that of the ground range;
+    the lateral position is the bearing at the corrected range."""
+    box = _project_car(cam, 15.0, x=2.0)                 # ground contact at 15 m
+    x0, z0, s0, ok0 = cam.box_to_world(box)
+    x1, z1, s1, ok1 = cam.box_to_world(box, offset_m=0.7)
+    assert z0 == pytest.approx(15.0, rel=1e-6) and z1 == pytest.approx(14.3, rel=1e-6)
+    assert s1 == s0 and ok1 == ok0
+    assert x1 == pytest.approx(x0 * 14.3 / 15.0)
+
+
+def test_contact_offset_never_drives_range_below_the_floor(cam):
+    _, z, _, _ = cam.box_to_world(_project_car(cam, 1.5), offset_m=1.57)
+    assert z == MIN_RANGE_M
+
+
+def test_contact_offsets_cover_vehicles_and_two_wheelers_only():
+    for c in ('car', 'truck', 'bus', 'train', 'motorcycle', 'bicycle'):
+        assert 0.1 < contact_offset_m(c) < 2.0
+    assert CONTACT_OFFSET_M['car'] < CONTACT_OFFSET_M['truck'] < CONTACT_OFFSET_M['bus']
+    assert contact_offset_m('person') == 0.0 and contact_offset_m('unknown') == 0.0

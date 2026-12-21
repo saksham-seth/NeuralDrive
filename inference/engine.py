@@ -11,7 +11,7 @@ from models.neuraldrive          import NeuralDrive
 from models.depth_module         import DepthModule
 from models.bev.clean_bev        import CleanBEVRenderer
 from models.geometry             import (compute_crop, CameraModel, HorizonEstimator,
-                                        MAX_RANGE_M, box_edge_sigma_px)
+                                        MAX_RANGE_M, box_edge_sigma_px, contact_offset_m)
 from models.detector             import Detector, DEFAULT_DETECTOR, is_ego_vehicle
 from models.prediction.tracker   import Tracker
 from models.prediction.trajectory import TrajectoryPredictor
@@ -220,7 +220,8 @@ def _get_scene_summary(detections, seg_map, risk_score):
 class DriveEngine:
 
     def __init__(self, checkpoint_path=None, device=None, hfov_deg=90.0, cam_height_m=1.35,
-                 mc_dropout=False, detector='dfine', fit_cam_height=True):
+                 mc_dropout=False, detector='dfine', fit_cam_height=True,
+                 contact_offset=True):
         """
         hfov_deg     : horizontal field of view of the source video (uncalibrated
                        prior; ~50-65 deg for phones/Cityscapes, 90-120 for dashcams)
@@ -229,6 +230,10 @@ class DriveEngine:
         fit_cam_height: estimate the camera height online together with the
                        horizon (models/geometry.HorizonEstimator). Then only
                        hfov_deg sets the range scale, as a constant factor.
+        contact_offset: subtract the per-class distance between an object's
+                       lowest visible point and its nearest corner
+                       (models/geometry.CONTACT_OFFSET_M). False = raw
+                       box-bottom range (ablation).
         mc_dropout   : False (default) -> uncertainty panel = predictive entropy
                        of the SegFormer segmentation that is actually displayed.
                        True -> legacy MC-dropout of the custom model's seg head
@@ -242,6 +247,7 @@ class DriveEngine:
         self.hfov_deg     = hfov_deg
         self.cam_height_m = cam_height_m
         self.fit_cam_height = fit_cam_height
+        self.contact_offset = contact_offset
 
         if device is None:
             if torch.backends.mps.is_available():
@@ -365,7 +371,10 @@ class DriveEngine:
                                          self.camera.height_m, self.camera.horizon_v)
 
         for det in raw_dets:
-            wx, wz, sz, ok = self.camera.box_to_world(det['box'])
+            # Range to the nearest point, not to the lowest visible one
+            off = contact_offset_m(det['class_name']) if self.contact_offset else 0.0
+            wx, wz, sz, ok = self.camera.box_to_world(det['box'], offset_m=off)
+            det['range_offset_m'] = off
             det['world_x']       = wx
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2

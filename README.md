@@ -41,13 +41,19 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   ([Hoiem et al. 2006](https://dhoiem.cs.illinois.edu/projects/pop/)). A car of height `H` with
   box height `h_px` satisfies `y_b = v_horizon + h_cam · h_px / H`, so a robust (Theil–Sen) line
   through many cars gives the horizon as the intercept and the camera height as the slope. The
-  focal length cancels. On KITTI this recovers each camera's road plane from 2D boxes alone: the
-  horizon within 0.6–1.6 px and the camera height within 2–10 cm of a plane fitted to the 3D
-  labels. Fitting the height matters: with it fixed at a wrong prior, the horizon lands 5–7 px off
-  and range is biased differently at each distance (−24% under 10 m, +3% beyond 40 m).
+  focal length cancels. Run on each KITTI drive as a video, it lands a median 1.4 px (in the
+  256-row frame) and 9 cm from the road plane fitted to that drive's 3D labels; the worst tenth of
+  drives, those with few cars, are off by 7.6 px and 33 cm. Fitting the height matters: with it
+  fixed at a wrong prior, the horizon lands 6.4 px off and range is biased differently at each
+  distance (−23% under 10 m, 0% beyond 40 m).
+- **Contact offset.** A detector boxes what it can see, and the bottom of that box is the lowest
+  visible point (tyre contact, bumper underside), which lies behind the nearest corner. So the
+  range is shortened by a fixed distance per class, fitted on Cityscapes 3D train: 0.69 m for
+  cars, 1.04 m for trucks, 1.56 m for buses, 0.24–0.28 m for two-wheelers, none for pedestrians.
 - **Prior:** only the focal length is left, from an assumed 90° horizontal FOV
-  (`DriveEngine(hfov_deg)`). A wrong FOV scales every range by the same factor (on KITTI's
-  81.5° camera, −13% at every distance), so ordering is unaffected.
+  (`DriveEngine(hfov_deg)`). A wrong FOV scales every range by the same factor: −13% on KITTI's
+  81.5° lens, −55% on Cityscapes' 48.7° lens. Ordering is unaffected, but absolute range and TTC
+  are only as good as this number.
 - **Tracking:** ByteTrack-style association ([Zhang et al. 2022](https://arxiv.org/abs/2110.06864))
   with buffered IoU for small, distant boxes ([Yang et al. 2023](https://arxiv.org/abs/2211.14317)),
   a Kalman filter on each box, and a second Kalman filter on each object's ground-plane position.
@@ -69,41 +75,92 @@ KITTI objects under true calibration.
 | Custom EfficientNet-B3 + FPN segmentation (trained here) | 58.5% mIoU | as above, 256×512 | measured |
 | D-FINE-M detector, zero-shot | 31.4 AP / 47.9 AP50 | COCO-style AP against instance-mask boxes, Cityscapes val, 7 classes (rider → person) | measured |
 | Legacy FCOS head (trained on Cityscapes) | 8.6 AP / 19.0 AP50 | as above | measured |
-| Vehicle distance error, true FOV + self-calibration | 4.5% / 5.4% / 8.8% / 14.4% | median relative error at 0–10 / 10–20 / 20–40 / 40+ m; KITTI, 13,749 vehicles, ground-truth boxes (table below) | measured |
-| Same, with the demo's 90° FOV guess | 13–14% under 40 m, 18% beyond | as above; a constant −13% scale (KITTI's lens is 81.5°) | measured |
-| Distance error with detected boxes | *pending* | as above, D-FINE boxes matched at IoU ≥ 0.5 | needs the KITTI images |
-| Coverage of 90% distance intervals (vehicles) | 75–97% per held-out day | split conformal on KITTI, ground-truth boxes, true FOV, one recording day held out at a time ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | in progress |
+| Vehicle distance error, true FOV + self-calibration | 4.4% / 5.8% / 8.2% / 15.2% | median relative error at 0–10 / 10–20 / 20–40 / 40+ m; KITTI, 13,749 vehicles, ground-truth boxes, calibrated per drive (table below) | measured |
+| Same, end to end: D-FINE's own boxes, a second camera | 7.6% / 7.3% / 12.4% / 17.5% | Cityscapes 3D val, 1,470 vehicles, D-FINE boxes matched at IoU ≥ 0.5 (95% found), true FOV (table below) | measured |
+| Same, with the demo's 90° FOV guess | −13% (KITTI), −55% (Cityscapes) | a constant scale per camera | measured |
+| Coverage of 90% distance intervals (vehicles) | 90.0% new drive; 74–97% new KITTI day; 82% Cityscapes | split conformal on KITTI ground-truth boxes, true FOV ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | measured; not on screen yet |
 | Coverage of TTC intervals | *pending* | needs ground-truth velocity | Phase 3 |
 | Throughput | 0.22 s / frame | end to end, 1080p input, Apple M3 Pro (MPS) | measured |
 
 **Distance on KITTI.** All 7,481 training frames; 13,749 vehicles (KITTI "moderate": box ≥ 25 px,
 at most partly occluded, ≤ 30% truncated) inside the pipeline's 2:1 crop. The 2D boxes are the
 ground-truth labels, so this measures the geometry, not the detector. Ground truth is the distance
-to each vehicle's nearest bottom corner. Cells: median relative error (median bias).
-`scripts/evaluate_kitti.py`; full tables, pedestrians and interval coverage in
+to each vehicle's nearest bottom corner. Self-calibration runs per drive (141 drives, each as a
+video, using the devkit's frame-to-drive mapping), as the demo runs per clip. Cells: median relative
+error (median bias). `scripts/evaluate_kitti.py`; full tables and pedestrians in
 [`results/phase2/kitti_training.md`](results/phase2/kitti_training.md).
 
 | Calibration | 0–10 m | 10–20 m | 20–40 m | 40+ m |
 |---|---|---|---|---|
-| Oracle: true focal length, road plane fitted to the 3D labels | 4.6% (+2%) | 5.6% (+1%) | 8.4% (+1%) | 13.5% (0%) |
-| **True focal length, self-calibrated from car boxes** | **4.5% (+1%)** | **5.4% (+1%)** | **8.8% (+1%)** | **14.4% (+3%)** |
+| Oracle: true focal length, road plane fitted to each drive's 3D labels | 3.8% (+2%) | 4.9% (+1%) | 7.0% (+1%) | 10.8% (+2%) |
+| **True focal length, self-calibrated from car boxes** | **4.4% (0%)** | **5.8% (0%)** | **8.2% (+1%)** | **15.2% (+6%)** |
 | True focal length, camera assumed level at 1.65 m | 4.9% (+1%) | 7.0% (−1%) | 12.4% (−3%) | 17.8% (−9%) |
-| Demo default: 90° FOV guess, self-calibrated | 13.3% (−13%) | 13.5% (−13%) | 14.4% (−13%) | 18.2% (−11%) |
-| 90° FOV guess, horizon-only calibration (the previous method) | 23.7% (−24%) | 20.6% (−21%) | 15.6% (−13%) | 21.5% (+3%) |
+| Demo default: 90° FOV guess, self-calibrated | 14.3% (−14%) | 13.8% (−14%) | 14.0% (−13%) | 16.4% (−9%) |
+| 90° FOV guess, horizon-only calibration (the previous method) | 22.8% (−23%) | 19.8% (−20%) | 15.7% (−12%) | 20.3% (0%) |
 | 90° FOV guess, no calibration | 21.4% (−21%) | 16.2% (−16%) | 13.7% (−1%) | 32.6% (+28%) |
 
-- Self-calibration from car boxes matches the oracle. What is left is the flat-road model itself
-  (local slopes), and it grows with distance as the geometry predicts.
+- Self-calibration from car boxes comes within about a point of the oracle under 40 m and four
+  points beyond, where a wrong horizon costs most. What the oracle leaves is the flat-road model
+  itself (local slopes), and it grows with distance as the geometry predicts.
 - The unknown focal length is the one error box geometry cannot fix: with the FOV guessed, every
   range is scaled by the same −13%. Giving the true FOV removes it.
 - KITTI's cameras are tilted between −1.1° and +0.3° against the road, depending on the recording
   day, so even the true calibration does worse than self-calibration if it assumes a level camera.
-- Pedestrians (2,810) are ranged long, by +4% median with true FOV and self-calibration: the labels
-  put their feet about 0.2 m above the road surface the vehicles stand on (pavements).
-- The on-screen ±σ is too narrow. Even under the oracle it covers 31% of vehicles at 1σ and 56% at
-  2σ (68% and 95% if calibrated), because it models box noise, not the road. Phase 3 fixes this.
-- Each set-up's estimator here sees hundreds of frames. A short clip gives it fewer cars to fit,
-  and early frames use the priors.
+- Pedestrians (2,810): 5.3% / 10.3% / 15.2% / 32.3% with true FOV and self-calibration. They stand
+  about 0.2 m above the road surface the vehicles sit on (pavements), and drives full of
+  pedestrians tend to have few cars to calibrate from.
+- The box-noise σ the tracker uses is not an interval: under the oracle it covers 36% of vehicles at
+  1σ (68% if calibrated). The calibrated intervals below replace it for display.
+
+**Distance on a second camera, end to end (Cityscapes 3D).** Cityscapes' camera is not KITTI's: a
+48.7° lens, 1.2 m high, pitched 2–3° down, in other cities. The [Cityscapes 3D](https://arxiv.org/abs/2006.07864)
+labels give vehicle 3D boxes on the 500 validation images; 1,470 vehicles pass the same moderate
+filter. The only thing fitted on Cityscapes is the contact offset, on the training split.
+`scripts/evaluate_cityscapes3d.py`; [`results/phase2/cityscapes3d_val.md`](results/phase2/cityscapes3d_val.md).
+
+| Boxes and calibration | 0–10 m | 10–20 m | 20–40 m | 40+ m |
+|---|---|---|---|---|
+| Ground-truth full boxes (the projected 3D box), Cityscapes' own calibration | 5.4% (−2%) | 7.5% (−3%) | 12.3% (−5%) | 22.0% (−9%) |
+| Ground-truth visible boxes, same calibration, no offset | 7.1% (+7%) | 6.8% (+2%) | 12.2% (−2%) | 21.4% (−5%) |
+| Ground-truth visible boxes, same calibration, contact offset | 5.5% (−1%) | 7.4% (−2%) | 12.7% (−4%) | 22.3% (−7%) |
+| D-FINE boxes, true FOV, self-calibrated from the detections, no offset | 14.6% (+15%) | 10.5% (+9%) | 12.7% (+6%) | 18.2% (+3%) |
+| **D-FINE boxes, true FOV, self-calibrated, contact offset (the pipeline)** | **7.6% (+6%)** | **7.3% (+3%)** | **12.4% (+3%)** | **17.5% (+1%)** |
+| D-FINE boxes, 90° FOV guess (the demo as is) | 56.5% (−57%) | 55.5% (−56%) | 54.6% (−55%) | 55.7% (−55%) |
+
+- D-FINE finds 98–99% of these vehicles under 40 m and 85% beyond, and its boxes cost little range
+  accuracy over ground-truth boxes. Self-calibration fits the horizon within 1–4 px of the
+  extrinsics, from ground-truth or detected boxes alike; its camera height is rougher (1.05–1.31 m
+  against 1.18–1.22 m).
+- Found by this evaluation: near cars read long, +0.6 m under 10 m even with ground-truth boxes
+  and the true calibration. Ranged from the full box outline instead, they don't. The visible
+  bottom is a ground point behind the bumper corner, and on Cityscapes train the gap between
+  the two ranges is a fixed distance per class: the same under 20 m as beyond, and 0.64–0.82 m for
+  cars whether the rear, front or side is in view
+  ([`results/phase2/contact_offset_train.md`](results/phase2/contact_offset_train.md)). The
+  pipeline now subtracts it. On val, the error under 10 m halves and the bias falls from +15% to
+  +6%; what is left comes with self-calibration (with Cityscapes' own calibration it is −1%).
+  KITTI's 2D labels are projected 3D boxes, so the KITTI numbers above never showed this.
+- With the FOV guessed the offset is subtracted from ranges at half scale, so it adds to the
+  error there (−48% → −57% under 10 m). Another reason the FOV has to be known.
+
+**Distance intervals (Phase 3).** The box-noise σ is right for the tracker's filter, but the error
+that matters for an interval persists over a whole drive: the road surface under the object
+(a roughly constant relative error) and the horizon (an error that grows with range). The interval
+is `Z · exp(±q · sqrt(1 + (Z/z0)²))`, with `z0` and `q` from split conformal prediction on KITTI
+([`evaluation/conformal.py`](evaluation/conformal.py),
+[`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)). The 90% interval is
+8.7–11.5 m at 10 m, 16.6–24.1 m at 20 m and 29–55 m at 40 m. Coverage of the 90% interval for
+vehicles:
+
+| Held out | Coverage | Notes |
+|---|---|---|
+| Whole drives (10-fold), camera seen before | 90.0% | 89.8–90.1% in every range bin; 23% of drives individually fall below 80% |
+| A whole recording day (new camera) | 74–97% (87% pooled) | one day's roads are harder than the other three predict |
+| Cityscapes, D-FINE boxes (new camera, car, country) | 82% | 79–83% in every range bin; 52% under 10 m without the contact offset |
+| KITTI, FOV guessed | 64% | intervals assume the lens FOV is known |
+
+Pedestrian intervals cover 85% on held-out drives. TTC intervals need ground-truth velocity and
+are not measured.
 
 **Segmentation and detection on Cityscapes val.** Full tables (per class, recall by object size)
 in [`results/phase0/cityscapes_val.md`](results/phase0/cityscapes_val.md).
@@ -142,10 +199,13 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   are removed (32% of raw detections on the sample clips were such duplicates).
 - **Flat-road assumption.** Pitch changes (braking, hills) shift the true horizon; the online
   estimate lags. Boxes cut off by the image border give only an upper bound on range.
+- **Contact offset is one number per class.** Individual cars vary around it (the middle half of
+  cars: 0.3–1.2 m), and pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error:
-  −13% on KITTI) and the assumed mean car height of 1.55 m. The on-screen ±σ covers box noise
-  only, not calibration or road shape, so it is too narrow: on KITTI, 31% of vehicles fall within
-  1σ even with the oracle calibration, 14% with the FOV guess.
+  −13% on KITTI, −55% on Cityscapes) and the assumed mean car height of 1.55 m. The on-screen ±σ
+  covers box noise only, not calibration or road shape, so it is too narrow (36% of KITTI vehicles
+  within 1σ under the oracle). The calibrated intervals are not on screen yet, and they too assume
+  a known FOV.
 - **Ego hood** is not masked. Segmentation labels it road, and on vid2 it hides the bottom of
   close cars, so their range is wrong; the range filter only limits how far one bad frame moves it.
 - **Risk score** is a hand-tuned rule over range and object count and has not been validated.
@@ -200,15 +260,27 @@ Segmentation uses a dataset-level confusion matrix (19 classes, ignore 255). Det
 `data/kitti/training/{label_2,calib}/` exist. That runs every mode that uses ground-truth boxes. The
 detected-box mode also needs the left colour images (12 GB) in `data/kitti/training/image_2/`. Then:
 
+For per-drive calibration (as per video), also download the object development kit (1 MB) and put
+its `mapping/` folder in `data/kitti/devkit_object/`; without it the script calibrates per recording
+day.
+
 ```bash
 python scripts/evaluate_kitti.py --root data/kitti --limit 500   # smoke run
 python scripts/evaluate_kitti.py --root data/kitti               # all 7,481 training frames, writes results/phase2/
+python scripts/calibrate_range_intervals.py --root data/kitti    # Phase 3 intervals, writes results/phase3/
 ```
 
-Ground truth is the distance to each object's nearest bottom corner, which is what box-bottom
-ranging measures (the rear bumper of a car ahead), not the 3D-box centre. On KITTI the label box's
-bottom edge lands within about 1 px of that corner's projection. Without the images, the script
-reads each recording day's image size off its label boxes, which are clipped to the image.
+**Distance (Cityscapes 3D).** With Cityscapes as above, also download `gtBbox3d_trainvaltest.zip`
+from the same site into `data/cityscapes/gtBbox3d/`, then
+`python scripts/evaluate_cityscapes3d.py` (about a minute on the validation split).
+`python scripts/fit_contact_offset.py` refits the contact offset on the training split (about
+6 minutes) and warns if the values in `models/geometry.py` no longer match.
+
+Ground truth is the distance to each object's nearest bottom corner (the rear bumper of a car
+ahead), not the 3D-box centre: what a collision warning needs. On KITTI the label box's bottom
+edge lands within about 1 px of that corner's projection, so KITTI's ground-truth-box modes take no
+contact offset. Without the images, the script reads each recording day's image size off its label
+boxes, which are clipped to the image.
 
 **Tracking proxies:** `python scripts/tracking_report.py [clip.mp4 ...]` writes `results/tracking/`.
 
@@ -243,7 +315,9 @@ models/
   bev/clean_bev.py          bird's-eye-view renderer
   prediction/               ByteTrack-style tracker with box and range Kalman filters, trajectories
 inference/                  engine (per-frame pipeline), video I/O, MC dropout (ablation)
-evaluation/                 mIoU and COCO AP (metrics.py), KITTI range evaluation (kitti.py)
+evaluation/                 mIoU and COCO AP (metrics.py), range ground truth for KITTI (kitti.py)
+                            and Cityscapes 3D (cityscapes3d.py), conformal intervals (conformal.py)
+models/range_intervals.json calibrated interval constants (written by calibrate_range_intervals.py)
 visualization/              panel renderers and 2×2 composer
 training/, data/            Cityscapes training
 platform/                   FastAPI + Celery + Postgres service (side project, own README)
@@ -259,6 +333,8 @@ docs/ROADMAP.md             audit, related work, plan
 - FCOS: [Tian et al., ICCV 2019](https://arxiv.org/abs/1904.01355)
 - MiDaS: [Ranftl et al., TPAMI 2022](https://arxiv.org/abs/1907.01341)
 - Monocular range for FCW: [Stein, Mano & Shashua, IV 2003](https://ieeexplore.ieee.org/document/1212895)
+- Cityscapes 3D: [Gählert et al., CVPRW 2020](https://arxiv.org/abs/2006.07864)
+- Split conformal prediction: [Lei et al., JASA 2018](https://arxiv.org/abs/1604.04173)
 - Putting objects in perspective: [Hoiem, Efros & Hebert, CVPR 2006](https://dhoiem.cs.illinois.edu/projects/pop/)
 - ByteTrack: [Zhang et al., ECCV 2022](https://arxiv.org/abs/2110.06864)
 - C-BIoU tracker: [Yang et al., WACV 2023](https://arxiv.org/abs/2211.14317)

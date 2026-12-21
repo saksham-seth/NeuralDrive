@@ -73,6 +73,27 @@ MAX_RANGE_M = 120.0
 BOX_EDGE_SIGMA_PX = 0.5
 BOX_EDGE_SIGMA_FRAC = 0.04
 
+# A detector boxes the VISIBLE extent of an object, and the bottom of that box
+# is its lowest visible point (tyre contact, bumper underside), which lies
+# behind its nearest corner: box-bottom range reads long by a fixed distance,
+# about a car's rear overhang. Subtracting it gives the distance to the nearest
+# point, which is what a collision warning needs. Values: median gap between
+# the range from D-FINE's box and from the full (amodal) 3D-box outline, same
+# camera, Cityscapes 3D train, objects under 40 m (scripts/fit_contact_offset.py,
+# results/phase2/contact_offset_train.md). The gap is the same under 20 m and
+# beyond, so it is a distance, not a scale. 'train' (17 objects) is pooled with
+# 'bus'. Persons: no 3D labels to measure on, so 0. Not for boxes that are
+# already projected 3D boxes (KITTI's 2D labels).
+CONTACT_OFFSET_M = {
+    'car': 0.69, 'truck': 1.04, 'bus': 1.56, 'train': 1.56,
+    'motorcycle': 0.24, 'bicycle': 0.28,
+}
+
+
+def contact_offset_m(class_name) -> float:
+    """Distance (m) the box-bottom range of a detected `class_name` reads long."""
+    return CONTACT_OFFSET_M.get(class_name, 0.0)
+
 
 def box_edge_sigma_px(box) -> float:
     """1-sigma error (px) of a detector box edge, for a box [x1, y1, x2, y2]."""
@@ -161,10 +182,12 @@ class CameraModel:
         """
         return float(math.hypot(x / max(z, 1e-6) * sigma_z, z / self.fx * sigma_u_px))
 
-    def box_to_world(self, box, sigma_v_px: float | None = None):
+    def box_to_world(self, box, sigma_v_px: float | None = None, offset_m: float = 0.0):
         """
         box = [x1, y1, x2, y2] in model pixels. sigma_v_px defaults to
-        box_edge_sigma_px(box).
+        box_edge_sigma_px(box). offset_m is subtracted from the ground range
+        of the box bottom (contact_offset_m(class) for a detector box; 0 for a
+        box that is the outline of a 3D box).
         Returns (x_m, z_m, sigma_z_m, valid). valid is False when the box bottom
         is at/above the horizon, i.e. no ground contact is visible. A box cut
         off by the bottom border still returns a range, but it is an upper
@@ -174,9 +197,11 @@ class CameraModel:
         if sigma_v_px is None:
             sigma_v_px = box_edge_sigma_px(box)
         u = 0.5 * (x1 + x2)
-        z = self.range_from_row(y2)
+        z_ground = self.range_from_row(y2)
+        z = max(z_ground - offset_m, MIN_RANGE_M)
         valid = y2 > self.horizon_v + 1.0
-        return self.lateral(u, z), z, self.range_sigma(z, sigma_v_px), valid
+        # The offset is a constant, so the noise is that of the ground range.
+        return self.lateral(u, z), z, self.range_sigma(z_ground, sigma_v_px), valid
 
     def row_for_range(self, z: float) -> float:
         """Inverse of range_from_row: image row where the road is z metres away."""

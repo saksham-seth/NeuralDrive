@@ -52,18 +52,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, KITTI_TO_PIPELINE, VEHICLE_TYPES,
                               calib_group_key, camera_from_road_plane, fit_road_plane,
-                              image_sizes_from_labels,
+                              image_sizes_from_labels, load_drive_mapping,
                               camera_from_calib, hfov_deg, inside_crop, is_moderate,
                               list_frames, nearest_range, parse_calib_file, parse_label_file,
                               range_error_summary, to_model_box)
 from inference.engine import MODEL_H, MODEL_W
 from models.detector import CLASS_GROUP
-from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop
+from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop, contact_offset_m
 from models.prediction.tracker import greedy_match, iou_matrix
 
 MODES = ('oracle', 'level', 'prior', 'prior_horizon', 'prior_selfcal', 'truefov_horizon',
          'truefov_selfcal', 'detected')
 ROAD_PLANE_Z = (3.0, 80.0)     # vehicles used to fit the oracle's road plane (bottom-centre depth, m)
+DRIVE_PLANE_MIN = 30           # vehicle labels a drive needs for its own road plane (else its day's)
 SELFCAL = {'prior_selfcal', 'truefov_selfcal', 'detected'}
 PRIOR_HFOV, PRIOR_HEIGHT = 90.0, 1.35
 GROUPS = {'vehicle': VEHICLE_TYPES, 'pedestrian': ('Pedestrian',)}
@@ -75,23 +76,32 @@ def _horizon_votes(objs, crop):
             for o in objs if o.type == 'Car' and o.truncated <= 0.3 and o.occluded <= 1]
 
 
-def road_plane_per_setup(root, frames):
-    """(h0, t) of the road plane per camera set-up, from its vehicles' 3D labels."""
+def road_planes(root, frames, unit_of, min_points=20):
+    """(h0, t) of the road plane per unit (camera set-up or drive), fitted to
+    the 3D labels of its vehicles. unit_of(fid, P2) names a frame's unit."""
     pts = {}
     for fid in frames:
-        key = calib_group_key(parse_calib_file(os.path.join(root, 'training', 'calib', fid + '.txt')))
+        P2 = parse_calib_file(os.path.join(root, 'training', 'calib', fid + '.txt'))
         for o in parse_label_file(os.path.join(root, 'training', 'label_2', fid + '.txt')):
             if o.type in VEHICLE_TYPES and ROAD_PLANE_Z[0] < o.location[2] < ROAD_PLANE_Z[1]:
-                pts.setdefault(key, []).append((o.location[1], o.location[2]))
-    return {k: fit_road_plane(*np.array(v).T) for k, v in pts.items() if len(v) >= 20}
+                pts.setdefault(unit_of(fid, P2), []).append((o.location[1], o.location[2]))
+    return {k: fit_road_plane(*np.array(v).T) for k, v in pts.items() if len(v) >= min_points}
 
 
-def evaluate(root, frames, modes, device=None, return_records=False):
+def evaluate(root, frames, modes, device=None, return_records=False, drives=None):
     """Summary dict; with return_records, also the per-object records:
     records[mode][group] = lists of gt, pred, sigma, valid, setup (camera
-    set-up index, as in out['camera_setups']) and frame id."""
-    records = {m: {g: {k: [] for k in ('gt', 'pred', 'sigma', 'valid', 'setup', 'frame')}
+    set-up index, as in out['camera_setups']), drive and frame id.
+
+    drives: frame id -> (date, drive, raw frame), from load_drive_mapping.
+    With it, the online calibration runs per drive, over the drive's frames
+    in time order: the demo's setting (one video, one estimator). The
+    oracle uses each drive's own road plane where it has enough labels.
+    Without it, both work per camera set-up (recording day)."""
+    records = {m: {g: {k: [] for k in ('gt', 'pred', 'sigma', 'valid', 'setup', 'drive', 'frame')}
                    for g in GROUPS} for m in modes}
+    if drives is not None:
+        frames = sorted(frames, key=lambda f: (drives[f][1], drives[f][2]))
     det_total = {g: [] for g in GROUPS}          # GT ranges of all eligible objects, for recall
     detector = None
     if 'detected' in modes:
@@ -99,12 +109,14 @@ def evaluate(root, frames, modes, device=None, return_records=False):
         import torch
         from models.detector import Detector, is_ego_vehicle
         detector = Detector(device=torch.device(device or 'cpu'))
-    # One online estimator per camera set-up and mode. The demo calibrates per
-    # video, i.e. per camera; KITTI's frames come from four recording days with
-    # different rectified cameras (horizons several px apart), so a single
-    # estimator over all frames would mix cameras the demo never mixes.
-    cams, horizons, setups = {}, {}, {}
-    road = road_plane_per_setup(root, frames) if 'oracle' in modes else {}
+    # One online estimator per calibration unit and mode. The demo calibrates
+    # per video; KITTI's frames come from 141 drives on four recording days
+    # with different rectified cameras, so a single estimator over all frames
+    # would mix cameras and roads the demo never mixes.
+    cams, horizons, setups, drive_info = {}, {}, {}, {}
+    road = road_planes(root, frames, lambda f, P2: calib_group_key(P2)) if 'oracle' in modes else {}
+    drive_road = (road_planes(root, frames, lambda f, P2: drives[f][1], DRIVE_PLANE_MIN)
+                  if 'oracle' in modes and drives is not None else {})
     meta = None
     label_sizes = size_groups = None
     size_sources = set()
@@ -149,15 +161,24 @@ def evaluate(root, frames, modes, device=None, return_records=False):
             setup.update(road_plane_height_m=rp.height_m, road_plane_horizon_row=rp.horizon_v,
                          road_plane_pitch_deg=float(np.degrees(np.arctan(road[key][1]))))
 
+        unit = drives[fid][1] if drives is not None else key
+        if drives is not None:
+            info = drive_info.setdefault(unit, {'drive': unit, 'setup': setup['index'], 'n_frames': 0})
+            info['n_frames'] += 1
+            if unit in drive_road and 'road_plane_horizon_row' not in info:
+                rp = camera_from_road_plane(P2, crop, *drive_road[unit])
+                info.update(road_plane_horizon_row=rp.horizon_v, road_plane_height_m=rp.height_m)
+
         def estimator(m):
-            if (key, m) not in horizons:
-                horizons[key, m] = HorizonEstimator(prior_cam.horizon_v, PRIOR_HEIGHT,
-                                                    fit_height=m in SELFCAL)
-            return horizons[key, m]
+            if (unit, m) not in horizons:
+                horizons[unit, m] = HorizonEstimator(prior_cam.horizon_v, PRIOR_HEIGHT,
+                                                     fit_height=m in SELFCAL)
+            return horizons[unit, m]
         votes = _horizon_votes(objs, crop)
         cams['level'] = true_cam
-        if key in road:
-            cams['oracle'] = camera_from_road_plane(P2, crop, *road[key])
+        plane = drive_road.get(unit, road.get(key))
+        if plane is not None:
+            cams['oracle'] = camera_from_road_plane(P2, crop, *plane)
         cams['prior'] = prior_cam
         for m, base in (('prior_horizon', prior_cam), ('prior_selfcal', prior_cam),
                         ('truefov_horizon', true_cam), ('truefov_selfcal', true_cam)):
@@ -183,6 +204,7 @@ def evaluate(root, frames, modes, device=None, return_records=False):
                 r['gt'].append(nearest_range(o)); r['pred'].append(z)
                 r['sigma'].append(sz); r['valid'].append(ok)
                 r['setup'].append(setup['index']); r['frame'].append(fid)
+                r['drive'].append(unit)
 
         if detector is not None:
             src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
@@ -202,18 +224,23 @@ def evaluate(root, frames, modes, device=None, return_records=False):
                     continue
                 iou = iou_matrix([to_model_box(o.box, crop) for o in gts], [d['box'] for d in cand])
                 for gi, dj in greedy_match(iou, 0.5):
-                    _, z, sz, ok = cam.box_to_world(cand[dj]['box'])
+                    # Detector boxes get the engine's contact offset; KITTI's own
+                    # 2D labels are projected 3D boxes, so the GT modes do not.
+                    _, z, sz, ok = cam.box_to_world(cand[dj]['box'],
+                                                    offset_m=contact_offset_m(cand[dj]['class_name']))
                     r = records['detected'][g]
                     r['gt'].append(nearest_range(gts[gi])); r['pred'].append(z)
                     r['sigma'].append(sz); r['valid'].append(ok)
                     r['setup'].append(setup['index']); r['frame'].append(fid)
+                    r['drive'].append(unit)
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(frames)} frames, {time.time() - t0:.0f} s", flush=True)
 
     meta['image_size_source'] = '+'.join(sorted(size_sources))
     if size_groups is not None:
         meta['image_size_groups'] = size_groups
-    out = {'meta': meta, 'n_frames': len(frames), 'modes': {}}
+    out = {'meta': meta, 'n_frames': len(frames), 'modes': {},
+           'calibration_unit': 'drive' if drives is not None else 'camera set-up'}
     for m in modes:
         out['modes'][m] = {g: range_error_summary(r['gt'], r['pred'], r['sigma'], r['valid'])
                            for g, r in records[m].items()}
@@ -226,6 +253,11 @@ def evaluate(root, frames, modes, device=None, return_records=False):
                     int(np.sum((gts >= lo) & (gts < hi))))
                 for k, (lo, hi) in {'0-10 m': (0, 10), '10-20 m': (10, 20), '20-40 m': (20, 40),
                                     '40+ m': (40, np.inf), 'all': (0, np.inf)}.items()}
+    if drive_info:
+        out['drives'] = [
+            {**d, 'final_horizon_row': {m: h.value for (k, m), h in horizons.items() if k == name},
+             'final_camera_height_m': {m: h.height_m for (k, m), h in horizons.items() if k == name}}
+            for name, d in sorted(drive_info.items(), key=lambda kv: -kv[1]['n_frames'])]
     if setups:
         out['camera_setups'] = [
             {**st, 'final_horizon_row': {m: h.value for (k, m), h in horizons.items() if k == key},
@@ -248,24 +280,43 @@ def to_markdown(res):
                                        for g in m['image_size_groups']) + ").\n")
     if res.get('camera_setups'):
         est_modes = list(res['camera_setups'][0]['final_horizon_row'])
-        has_road = 'road_plane_horizon_row' in res['camera_setups'][0]
+        has_road = any('road_plane_horizon_row' in st for st in res['camera_setups'])
         L.append("Camera set-ups (one per recording day). Cells: horizon row in the 256x512 model "
-                 "frame / camera height. Road plane: fitted to the set-up's vehicle 3D labels (what "
-                 "'oracle' uses). Level: the principal point at the nominal 1.65 m (what 'level' "
-                 "uses). The other columns: the online estimate at the end of the run, one "
-                 "estimator per set-up, as the demo calibrates per video.\n")
+                 "frame / camera height. Road plane: fitted to the set-up's vehicle 3D labels. "
+                 "Level: the principal point at the nominal 1.65 m (what 'level' uses)."
+                 + (" The other columns: the online estimate at the end of the run, one estimator "
+                    "per set-up." if est_modes else "") + "\n")
         cols = (["Road plane (labels)"] if has_road else []) + ["Level"] + est_modes
         L.append("| Set-up (fx) | Image | True HFOV | Frames | " + " | ".join(cols) + " |")
         L.append("|---|---|---|---|" + "---|" * len(cols))
         for st in res['camera_setups']:
-            cells = ([f"{st['road_plane_horizon_row']:.1f} / {st['road_plane_height_m']:.2f} m "
-                      f"(pitch {st['road_plane_pitch_deg']:+.2f} deg)"] if has_road else [])
+            cells = ([(f"{st['road_plane_horizon_row']:.1f} / {st['road_plane_height_m']:.2f} m "
+                       f"(pitch {st['road_plane_pitch_deg']:+.2f} deg)")
+                      if 'road_plane_horizon_row' in st else "too few labels"] if has_road else [])
             cells.append(f"{st['principal_point_row']:.1f} / {m['true_height_m']:.2f} m")
             cells += [f"{st['final_horizon_row'][k]:.1f} / {st['final_camera_height_m'][k]:.2f} m"
                       for k in est_modes]
             L.append(f"| {st['fx']:.1f} | {st['image_size'][0]}x{st['image_size'][1]} | "
                      f"{st['true_hfov_deg']:.1f} deg | {st['n_frames']} | " + " | ".join(cells) + " |")
         L.append("")
+    if res.get('drives'):
+        dr = res['drives']
+        with_plane = [d for d in dr if 'road_plane_horizon_row' in d]
+        est_modes = list(dr[0]['final_horizon_row'])
+        L.append(f"Online calibration per drive: {len(dr)} drives, each run as a video (its frames "
+                 f"in time order, one estimator). {len(with_plane)} drives have at least "
+                 f"{DRIVE_PLANE_MIN} vehicle labels and their own road plane, which 'oracle' uses "
+                 "(the others use their day's). Error of each drive's final estimate against its "
+                 "road plane (median / 90th percentile over drives):\n")
+        if est_modes and with_plane:
+            L.append("| Mode | Horizon row error (model px) | Camera height error (m) |")
+            L.append("|---|---|---|")
+            for k in est_modes:
+                dh = np.abs([d['final_horizon_row'][k] - d['road_plane_horizon_row'] for d in with_plane])
+                dz = np.abs([d['final_camera_height_m'][k] - d['road_plane_height_m'] for d in with_plane])
+                L.append(f"| {k} | {np.median(dh):.1f} / {np.percentile(dh, 90):.1f} | "
+                         f"{np.median(dz):.2f} / {np.percentile(dz, 90):.2f} |")
+            L.append("")
     pct = lambda d, k: 'n/a' if k not in d else f"{100 * d[k]:+.1f}%" if k == 'bias_rel' else f"{100 * d[k]:.1f}%"
     for g in GROUPS:
         L.append(f"\n## {g.capitalize()}s\n")
@@ -295,6 +346,10 @@ def main():
                     help="default: all; without training/image_2, all but 'detected'")
     ap.add_argument('--device', default=None, help="for 'detected' (default: mps if available, else cpu)")
     ap.add_argument('--out', default='results/phase2')
+    ap.add_argument('--devkit', default='data/kitti/devkit_object',
+                    help='object devkit (its mapping/ folder): calibrate per drive, as per video')
+    ap.add_argument('--per-day', action='store_true',
+                    help='calibrate per recording day even if the devkit mapping is present')
     args = ap.parse_args()
     has_images = os.path.isdir(os.path.join(args.root, 'training', 'image_2'))
     if args.modes is None:
@@ -310,7 +365,12 @@ def main():
 
     frames = list_frames(args.root)
     frames = frames[: args.limit] if args.limit else frames
-    res = evaluate(args.root, frames, args.modes, args.device)
+    drives = None
+    if not args.per_day and os.path.exists(os.path.join(args.devkit, 'mapping', 'train_rand.txt')):
+        drives = load_drive_mapping(args.devkit)
+    else:
+        print("No devkit mapping (or --per-day): calibrating per recording day.")
+    res = evaluate(args.root, frames, args.modes, args.device, drives=drives)
     res['timestamp'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
     os.makedirs(args.out, exist_ok=True)
     stem = 'kitti_training' + (f'_first{args.limit}' if args.limit else '')

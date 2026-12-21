@@ -131,6 +131,18 @@ def test_horizon_change_maps_range_exactly():
     assert tr.tracks[0].range_kf.x[1] == pytest.approx(f * c / (f * c / 20.0 - 4.0))
 
 
+def test_horizon_change_maps_an_offset_track_through_its_ground_range():
+    """With a contact offset d the state is the ground range minus d: the
+    re-expression must go through the ground range, then subtract d again."""
+    f, c, d = 256.0, 1.5, 0.7
+    det = _det([100, 50, 200, 150], z=20.0 - d)
+    det['range_offset_m'] = d
+    tr = Tracker(frame_dt=0.2)
+    tr.update([det])
+    tr.apply_camera_change(f, c, 100.0, c, 104.0)
+    assert tr.tracks[0].range_kf.x[1] == pytest.approx(f * c / (f * c / 20.0 - 4.0) - d)
+
+
 # ── Association ──────────────────────────────────────────────────────────────
 
 def test_new_track_needs_two_sightings_except_on_first_frame():

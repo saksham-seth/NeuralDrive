@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (114 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (126 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -49,10 +49,29 @@ architecture changes. The audit, research survey and plan live in
   true f + per-set-up road plane fitted to the 3D labels; `level` = true f,
   1.65 m, horizon at the principal point (NOT the floor: KITTI cameras are
   tilted -1.1..+0.3 deg vs the road); `prior*`/`truefov*` = 90 deg / true FOV
-  with none, horizon-only or joint self-calibration, one estimator per
-  calibration group (recording day), as the demo calibrates per video. GT = distance to the nearest bottom corner of the 3D box,
+  with none, horizon-only or joint self-calibration, one estimator per DRIVE
+  (as the demo calibrates per video), from the devkit mapping in
+  `data/kitti/devkit_object/mapping/` (`kitti.load_drive_mapping`: frame i is
+  `train_mapping` line `train_rand[i]`, 1-based; checked: one focal length
+  per day under this reading). Without it, or with `--per-day`, one per
+  recording day. The oracle's road plane is per drive (>= 30 vehicle labels),
+  else per day. GT = distance to the nearest bottom corner of the 3D box,
   which is what box-bottom ranging measures. Verified on synthetic KITTI:
   oracle mode recovers it exactly.
+- Second camera: `scripts/evaluate_cityscapes3d.py` -> `results/phase2/
+  cityscapes3d_val.*` (~1 min), helpers in `evaluation/cityscapes3d.py`.
+  Needs `data/cityscapes/gtBbox3d/` (Cityscapes 3D). Conventions (ISO 8855
+  x fwd / y left / z up; quaternion w,x,y,z; `sensor_T_ISO_8855` vehicle ->
+  camera) were checked by projecting 3D boxes onto the labelled amodal 2D
+  boxes (IoU 0.975; xyzw gives 0.78). Modes: `calibrated_full` (GT amodal
+  boxes, extrinsics: the flat-road floor), `calibrated_raw` / `calibrated`
+  (GT visible boxes, without / with the contact offset), `truefov_selfcal`,
+  `prior_selfcal` (GT visible, offset); `detected_truefov[_raw]`,
+  `detected_prior` = D-FINE boxes matched at IoU 0.5, self-calibrated from the
+  detections; one estimator per city. Also applies the KITTI intervals.
+- Contact offset fit: `scripts/fit_contact_offset.py` (Cityscapes 3D TRAIN,
+  ~6 min) -> `results/phase2/contact_offset_train.*`; warns if
+  `geometry.CONTACT_OFFSET_M` no longer matches. Never fit it on val.
 - Tracking proxies (no GT): `scripts/tracking_report.py` -> `results/tracking/`.
 
 ## Pipeline (per frame), `inference/engine.py::DriveEngine.process_frame`
@@ -84,6 +103,14 @@ architecture changes. The audit, research survey and plan live in
    `Z = f*h/(y2 - v_horizon)` from each box bottom; lateral `X = (u-cx)Z/f`;
    1-sigma error `Z^2*sigma_v/(f*h)` with `sigma_v = box_edge_sigma_px(box)`
    (0.5 px + 4% of box height, fitted for filter consistency on vid1/vid3).
+   Then `Z -= CONTACT_OFFSET_M[class]` (car 0.69, truck 1.04, bus/train 1.56,
+   motorcycle 0.24, bicycle 0.28, person 0 m; floor 1 m): a detector box ends
+   at the lowest VISIBLE point, behind the nearest corner. sigma uses the
+   uncorrected ground range; X uses the corrected Z. The engine stores it as
+   `det['range_offset_m']`; the tracker keeps it per track and re-expresses
+   states through the ground range Z + d in `apply_camera_change`.
+   `DriveEngine(contact_offset=False)` is the ablation. Apply it to detector
+   boxes only, never to KITTI's 2D labels (projected 3D boxes).
    `HorizonEstimator(fit_height=True)` (engine default, `fit_cam_height`)
    fits `y2 = v_h + c * h/H_car` with Theil-Sen over the last 200 car boxes:
    intercept = horizon, slope = camera height. Horizon-only (fixed height)
@@ -136,7 +163,7 @@ writes output with linear cross-fades between processed frames.
   one engine across users, so `demo/app.py` runs one request at a time
   (`concurrency_limit=1` on the button plus `_engine_lock`).
 - Detection dict keys: `box, class_id, class_name, confidence, track_id,
-  world_x, world_z, range_sigma, lateral_sigma, range_valid,
+  world_x, world_z, range_sigma, lateral_sigma, range_valid, range_offset_m,
   velocity (m/s, - = closing), velocity_sigma (None until 3 updates), ttc_s`.
 
 ## Layout
@@ -160,16 +187,20 @@ writes output with linear cross-fades between processed frames.
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`.
 - `evaluation/`: `metrics.py` (mIoU, COCO AP), `kitti.py` (label/calib
   parsing, nearest-corner GT, crop mapping, road-plane fit, range-error
-  summary), `conformal.py` (split conformal range intervals: shape
+  summary, drive mapping), `cityscapes3d.py` (3D-box parsing, projection,
+  nearest-corner GT, calibrated camera), `conformal.py` (split conformal range intervals: shape
   sqrt(1 + (Z/z0)^2), quantile, coverage).
 - Phase 3 intervals: `scripts/calibrate_range_intervals.py` -> `results/phase3/`
   and `models/range_intervals.json` (per group: z0, q at 68/90%). Calibrated
-  on GT boxes with the TRUE FOV; held-out-day coverage is 75-97% at 90%; with
-  the FOV guessed it drops to 62%. Not wired into the engine yet. Keep the
+  on KITTI GT boxes with the TRUE FOV, self-calibrated per drive. At 90%:
+  90.0% over 10-fold held-out drives (23% of drives > 10 points short),
+  74-97% per held-out day, 82% on Cityscapes 3D with D-FINE boxes, 64% with
+  the FOV guessed. Not wired into the engine yet. Keep the
   box-noise sigma for the Kalman filter: the interval error (road shape,
   horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (114 tests: `test_geometry`, `test_metrics`,
-  `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_engine_helpers`, plus
+- `tests/` is pytest (126 tests: `test_geometry`, `test_metrics`,
+  `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
+  `test_engine_helpers`, plus
   `test_api` and `test_event_detector` for the platform). `scripts/test_*.py`
   are manual smoke scripts.
 - Empty placeholder files: `scripts/{export_onnx,run_inference}.py`.
@@ -187,12 +218,17 @@ writes output with linear cross-fades between processed frames.
 - Tracker tuning was done by replaying cached detections (all frames of the
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near range breaks the model (the hood
-  hides close cars' wheels: NIS ~100 under 20 m); don't tune noise on it.
+  hides close cars' wheels: NIS ~40 under 20 m); don't tune noise on it.
 - The on-screen range sigma covers box noise only, not calibration or road
   shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
-  prior. KITTI headline (GT boxes): true FOV + self-cal 4.5/5.4/8.8/14.4%
-  median by range bin, equal to the road-plane oracle; the 90 deg prior adds
-  a constant -13%.
+  prior. KITTI headline (GT boxes, per drive): true FOV + self-cal
+  4.4/5.8/8.2/15.2% median by range bin; road-plane oracle 3.8/4.9/7.0/10.8%;
+  the 90 deg prior adds a constant -13% (-55% on Cityscapes' 48.7 deg lens).
+  Cityscapes 3D end to end (D-FINE, true FOV, contact offset):
+  7.6/7.3/12.4/17.5% (14.6/10.5/12.7/18.2% without the offset).
+- Under a guessed FOV the contact offset (true metres) is subtracted from
+  wrongly scaled ranges and adds to the error (-48% -> -57% under 10 m on
+  Cityscapes). Expected; the FOV has to be known for absolute range.
 - Big binaries are committed to git (clips 95 MB, checkpoint 57 MB).
 - Sample clips: vid1 3840x2160@30, vid2 1920x1080@23.98, vid3 1920x1080@29.97
   (vid2/vid3 show the ego hood: the detector's ego filter drops its box, but

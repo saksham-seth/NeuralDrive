@@ -194,6 +194,26 @@ def list_frames(root, split='training'):
     return sorted(f[:-4] for f in os.listdir(label_dir) if f.endswith('.txt'))
 
 
+def load_drive_mapping(devkit_dir) -> dict:
+    """Training frame id -> (date, drive, raw frame index), from the object
+    devkit's mapping/train_rand.txt and train_mapping.txt: frame i comes from
+    line train_rand[i] - 1 of train_mapping. (Checked: read this way, every
+    recording date has exactly one camera calibration; read the other way,
+    every date gets all four.)"""
+    mdir = os.path.join(devkit_dir, 'mapping')
+    with open(os.path.join(mdir, 'train_rand.txt')) as fh:
+        rand = [int(x) for x in fh.read().split(',') if x.strip()]
+    with open(os.path.join(mdir, 'train_mapping.txt')) as fh:
+        lines = fh.read().splitlines()
+    if len(rand) != len(lines):
+        raise ValueError(f"train_rand has {len(rand)} entries, train_mapping {len(lines)} lines")
+    out = {}
+    for i, r in enumerate(rand):
+        date, drive, frame = lines[r - 1].split()
+        out[f'{i:06d}'] = (date, drive, int(frame))
+    return out
+
+
 KITTI_DEFAULT_IMAGE_SIZE = (1242, 375)    # (W, H) of the most common KITTI drive
 
 

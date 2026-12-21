@@ -312,6 +312,35 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Still open: the detected-box number (needs the images); an FOV estimate
 >   (the remaining -13%).
 
+> Per drive and on a second camera (2026-12-21, devkit + Cityscapes 3D):
+> - KITTI devkit mapping: frame i is `train_mapping` line `train_rand[i]`
+>   (checked: under this reading each day has one focal length). 141 drives;
+>   self-calibration now runs per drive, as the demo runs per clip.
+> - Per drive, the oracle (road plane per drive) improves to 3.8 / 4.9 / 7.0 /
+>   10.8%; self-calibration gives 4.4 / 5.8 / 8.2 / 15.2% (+6% bias past
+>   40 m). The per-day "self-calibration matches the oracle" was an artefact
+>   of a coarse oracle: it trails by ~1 point under 40 m and ~4 beyond.
+>   Horizon within 1.4 px median of each drive's plane (90th pct 7.6 px).
+> - Cityscapes 3D val (`scripts/evaluate_cityscapes3d.py`, 1,470 vehicles):
+>   conventions checked by projecting the 3D boxes onto the labelled 2D boxes
+>   (IoU 0.975). End to end with D-FINE (95% recall at IoU 0.5) and the true
+>   FOV: 14.6 / 10.5 / 12.7 / 18.2% before the fix below. GT boxes with
+>   Cityscapes' calibration: 7.1 / 6.8 / 12.2 / 21.4%. The 90 deg guess on
+>   this 48.7 deg lens: -55% (tan 24.35 / tan 45).
+> - Found: near cars read long (+0.6 m under 10 m even with GT boxes and the
+>   true calibration). The visible box ends at the lowest visible point, which
+>   sits behind the bumper corner; KITTI's labels hide this (box bottoms within
+>   1 px of the projected corner). Unsafe direction for FCW.
+> - Fixed (contact offset): on Cityscapes train, D-FINE-box range minus
+>   full-outline range (same camera, so calibration cancels) is a constant
+>   distance per class, flat across range bins: car 0.69, truck 1.04, bus
+>   (+train) 1.56, motorcycle 0.24, bicycle 0.28 m; cars 0.64-0.82 m whether
+>   rear, front or side is in view (`scripts/fit_contact_offset.py`). The
+>   engine subtracts it in `box_to_world`; the tracker re-expresses through
+>   the ground range. Val, D-FINE + true FOV + self-cal: 7.6 / 7.3 / 12.4 /
+>   17.5% (bias +6 / +3 / +3 / +1%); KITTI intervals there cover 82% (52% ->
+>   82% under 10 m). The remaining near bias comes with self-calibration.
+
 - **KITTI evaluation** (object split: images, labels, calibration, about
   12 GB; the labels contain each object's true 3D position). Script ready:
   - Run with **ground-truth boxes**, which isolates the geometry, and with
@@ -338,14 +367,15 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Interval: Z * exp(+/- q sqrt(1 + (Z/z0)^2)), z0 and q by split conformal
 >   (`evaluation/conformal.py`, `scripts/calibrate_range_intervals.py`,
 >   constants in `models/range_intervals.json`; not yet shown in the demo).
-> - Held out by recording day (true FOV, GT boxes), 90% intervals cover
->   75-97% of vehicles: the main day has larger road-shape errors than the
->   three small days predict. Coverage is even across range bins, so the
->   shape is right and the scale shifts between days.
-> - With the FOV guessed, 90% intervals cover 62%: intervals need a known FOV.
-> - Next: per-drive self-calibration and leave-drives-out testing (needs the
->   KITTI object devkit's frame-to-drive mapping, 1 MB); recalibrate on
->   detected boxes (Cityscapes 3D, a small download); then the FCW display.
+> - Calibrated per drive, 10-fold over whole drives: 90.0% at nominal 90%
+>   (89.8-90.1% per range bin), 68.3% at 68%. Per drive the spread is wide:
+>   23% of drives fall more than 10 points short at 90%.
+> - Held out by recording day (a new camera): 74-97%, 87% pooled.
+> - Cityscapes 3D (a new camera, country and detector boxes): 82% at 90%,
+>   79-83% in every range bin (52% under 10 m before the contact offset).
+> - With the FOV guessed, 90% intervals cover 64%: intervals need a known FOV.
+> - Next: recalibrate with a Cityscapes part (detected boxes) so the
+>   intervals are not KITTI-only; then the FCW display.
 - Replace the hand-tuned risk score and the scene-summary text with a
   **forward-collision warning**: TTC per in-path track, warn below a threshold
   (e.g. 2.5 s), shown as "TTC 2.1 s (1.6-2.8)".

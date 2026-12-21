@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from inference.engine import MODEL_H, MODEL_W
 from models.detector import Detector, is_ego_vehicle
-from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop
+from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop, contact_offset_m
 from models.prediction import tracker as tracker_mod
 from models.prediction.tracker import Tracker
 
@@ -75,8 +75,9 @@ def run_clip(path, detector, max_frames=80, hfov=90.0, cam_h=1.35):
                 cam.height_m = hor.height_m
                 tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, cam.horizon_v)
                 for d in dets:
-                    wx, wz, sz, valid = cam.box_to_world(d['box'])
-                    d.update(world_x=wx, world_z=wz, range_sigma=sz, range_valid=valid,
+                    off = contact_offset_m(d['class_name'])                       # as the engine
+                    wx, wz, sz, valid = cam.box_to_world(d['box'], offset_m=off)
+                    d.update(world_x=wx, world_z=wz, range_sigma=sz, range_valid=valid, range_offset_m=off,
                              lateral_sigma=cam.lateral_sigma(wx, wz, sz, box_edge_sigma_px(d['box'])))
                 frames.append((len(confident), tr.update(dets)))
             k += 1
