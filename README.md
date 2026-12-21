@@ -22,6 +22,16 @@ segmentation confidence.
 
 *vid2, 4.3 s in: closing at about 13 m/s on a slower car, the time to collision reaches 2.5 s and the warning comes on (red border).*
 
+**At a glance** (details and scripts under [Results](#results)):
+- **Distance from one uncalibrated camera:** 4.4–15.2% median error on KITTI by range (labelled
+  boxes, camera self-calibrated per drive); 7.3–17.5% end to end with the detector on Cityscapes 3D.
+- **90% distance intervals that hold on unseen cameras:** 90.9% coverage on new cities, 95.9% on
+  new KITTI drives.
+- **Time to collision from two cues that must agree:** 9% / 12% / 17% median error at true TTC
+  0–2 / 2–4 / 4–8 s on KITTI tracking, with no camera calibration needed.
+- **The warning:** 23 of 26 ground-truth episodes, 5 false warnings in 13.3 minutes (11 with
+  detector-like box noise).
+
 | Panel | What it shows |
 |---|---|
 | **Scene** (top left) | SegFormer-B2 segmentation, D-FINE detections with track IDs, ground-plane range, the forward-collision warning (badge; red border while warning) |
