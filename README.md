@@ -84,8 +84,9 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   a Kalman filter on each box, and a second Kalman filter on each object's ground-plane position.
   That filter's measurement noise is the geometry's own `σ_Z`, it down-weights outliers, and it
   gives closing speed with an uncertainty, in m/s. It takes no range from a box whose bottom is
-  not a visible ground point (cut by an image side, the frame's bottom or the camera car's hood);
-  an object never seen otherwise shows its range as an upper bound ("<4m").
+  not a visible ground point: cut by an image side, the frame's bottom or the camera car's hood,
+  or ending on a wall, fence, pole, hedge, person or bicycle in the segmentation, which hides the
+  wheels. An object never seen otherwise shows its range as an upper bound ("<4m").
   `TTC = Z / closing speed` is shown only when closing exceeds 0.5 m/s and its 1σ uncertainty.
 
 ## How the warning works
@@ -203,6 +204,15 @@ filter. The only thing fitted on Cityscapes is the contact offset, on the traini
   KITTI's 2D labels are projected 3D boxes, so the KITTI numbers above never showed this.
 - With the FOV guessed the offset is subtracted from ranges at half scale, so it adds to the
   error there (−48% → −57% under 10 m). Another reason the FOV has to be known.
+- A box that ends on something standing in front of the wheels (a wall, fence, pole, hedge,
+  person or bicycle, by SegFormer's labels just under the box) ends above the hidden ground
+  contact and reads too far. On Cityscapes 3D train these are 2.2% of the vehicles, with a median
+  error of 25% (bias +21%) against 11% for the rest; on val 2.4%, with 24.5% against 11.3%. The
+  rule was proposed looking at val and vid2, and checked on train
+  (`scripts/study_contact_occlusion.py`,
+  [`results/phase2/contact_occlusion_train.md`](results/phase2/contact_occlusion_train.md)).
+  The tracker now takes no range from such boxes, as from boxes cut by the image border or the
+  hood. The table above still scores every matched box, as a single image ranges it.
 
 **Distance intervals (Phase 3).** The box-noise σ is right for the tracker's filter, but the error
 that matters for an interval persists over a whole drive: the road surface under the object
@@ -308,17 +318,18 @@ lifetimes of 1.4, 0.5 and 2.1 s.
 
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
-| vid1 (highway, 10 Hz) | 54 | 3.2 s | 28% | 2.7 |
-| vid2 (highway, hood in view, 12 Hz) | 33 | 2.3 s | 27% | 5.7 |
+| vid1 (highway, 10 Hz) | 54 | 3.2 s | 28% | 2.8 |
+| vid2 (highway, hood in view, 12 Hz) | 32 | 2.4 s | 28% | 3.1 |
 | vid3 (suburban, 10 Hz) | 31 | 4.9 s | 74% | 1.9 |
 
-vid2's excess comes from cars on the other carriageway, 8–13 m to the left behind a concrete
-median: the wall hides their wheels, so their boxes end at its top, and their range reads short
-and jumps as the visible part changes (NIS 10.2 under 20 m, all of the excess from four such
-cars). The pipeline has no test for a box cut from below by an object (it has one for the image
-border and the hood), but these cars are never in the lane, so the warning is unaffected. A
-wider velocity prior for the range filter (30 m/s, for oncoming traffic) did not change it, and
-on KITTI tracking it raised false warnings with box noise from 11 to 13, so it was not kept.
+At 10 Hz, vid2's mean was 5.7 (10.2 under 20 m) until boxes ending on an occluder stopped
+feeding the range filter (now 1.7 under 20 m). All of the excess came from four cars on the
+other carriageway, 8–13 m to the left behind a concrete median: the wall hides their wheels,
+so their boxes end at its top, above the true ground contact, and their range read too far and
+jumped as the visible part changed. A wider velocity prior for the range filter (30 m/s, for
+oncoming traffic) had not changed it, and on KITTI tracking it raised false warnings with box
+noise from 11 to 13, so it was not kept.
+
 Earlier, at 8 Hz, vid2's mean was 5.1 (14.5 under 20 m) until boxes without a visible ground
 contact stopped feeding the range filter: 77% of the excess then came from one car overtaking on
 the left, whose box, cut by the image side, read 1.6 m before its rear came into view at 4–7 m.
@@ -335,6 +346,9 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   are removed (32% of raw detections on the sample clips were such duplicates).
 - **Flat-road assumption.** Pitch changes (braking, hills) shift the true horizon; the online
   estimate lags. Boxes cut off by the image border or the hood give only an upper bound on range.
+  A box whose wheels are hidden by an occluder is caught only if SegFormer labels the occluder
+  (wall, fence, pole, vegetation, person, bicycle); behind another car it is not, as a car's own
+  lower edge carries the same label.
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of
   cars: 0.3–1.2 m), and pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error:

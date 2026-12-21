@@ -305,6 +305,7 @@ class DriveEngine:
             self._seg_ema = (self._seg_alpha * new_probs
                             + (1 - self._seg_alpha) * self._seg_ema)
         seg_map = self._seg_ema.argmax(dim=0).numpy().astype(np.int64)
+        seg_now = new_probs.argmax(dim=0).numpy()     # this frame's, for the contact test
 
         if self.detector_kind == 'fcos':
             raw_dets = _decode_fcos(out['det_cls'], out['det_reg'], out['det_ctr'],
@@ -364,9 +365,10 @@ class DriveEngine:
             off = contact_offset_m(det['class_name']) if self.contact_offset else 0.0
             wx, wz, sz, ok = self.camera.box_to_world(det['box'], offset_m=off)
             det['range_offset_m'] = off
-            # False when the box bottom is not a fixed, visible ground point: the
+            # False when the box bottom is not a fixed, visible ground point (cut
+            # by the border or hood, or ending on an occluder such as a wall): the
             # tracker then takes no range from it (geometry.contact_visible)
-            det['contact_visible'] = contact_visible(det['box'], hood_row)
+            det['contact_visible'] = contact_visible(det['box'], hood_row, seg=seg_now)
             det['world_x']       = wx
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2

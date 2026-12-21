@@ -35,11 +35,13 @@ from models.geometry import (CameraModel, HoodEstimator, HorizonEstimator, box_e
 from models.prediction import tracker as tracker_mod
 from models.prediction.tracker import Tracker
 from inference.video import MAX_FRAMES, sampling
+from inference.engine import to_model_frame
+from models.segformer_module import SegFormerModule
 
 SAMPLE_CLIPS = [f'demo/sample_clips/vid{i}.mp4' for i in (1, 2, 3)]
 
 
-def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35):
+def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35, segformer=None):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -72,6 +74,10 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35):
                 dets = detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
                                        (MODEL_H, MODEL_W), score_threshold=tr.low_thresh)
                 hood_row = hood.update([d['box'] for d in dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)])
+                seg = None
+                if segformer is not None:                  # as the engine: boxes ending on an occluder
+                    with torch.no_grad():
+                        seg = segformer.predict(to_model_frame(rgb)).argmax(0).numpy()
                 dets = [d for d in dets if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
                 confident = [d for d in dets if d['confidence'] >= tr.high_thresh]
                 h_old, v_old = cam.height_m, cam.horizon_v
@@ -82,7 +88,7 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35):
                     off = contact_offset_m(d['class_name'])                       # as the engine
                     wx, wz, sz, valid = cam.box_to_world(d['box'], offset_m=off)
                     d.update(world_x=wx, world_z=wz, range_sigma=sz, range_valid=valid, range_offset_m=off,
-                             contact_visible=contact_visible(d['box'], hood_row),
+                             contact_visible=contact_visible(d['box'], hood_row, seg=seg),
                              lateral_sigma=cam.lateral_sigma(wx, wz, sz, box_edge_sigma_px(d['box'])))
                 frames.append((len(confident), tr.update(dets)))
             k += 1
@@ -125,12 +131,15 @@ def main():
     ap.add_argument('--max-frames', type=int, default=MAX_FRAMES)
     ap.add_argument('--out', default='results/tracking')
     ap.add_argument('--device', default='mps' if torch.backends.mps.is_available() else 'cpu')
+    ap.add_argument('--no-seg', action='store_true',
+                    help='skip SegFormer: no occluder test on box bottoms (the engine has it)')
     args = ap.parse_args()
 
     det = Detector(device=torch.device(args.device))
+    segformer = None if args.no_seg else SegFormerModule(torch.device(args.device))
     res = {}
     for v in args.videos:
-        res[os.path.basename(v)] = summarise(*run_clip(v, det, args.max_frames))
+        res[os.path.basename(v)] = summarise(*run_clip(v, det, args.max_frames, segformer=segformer))
 
     f = lambda x, p=2: 'n/a' if x is None else f"{x:.{p}f}"
     lines = ["| Clip | IDs | Mean track | Tracks >= 2 s | Shown / confident | Median abs. dv per frame "

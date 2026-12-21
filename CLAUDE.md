@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (165 pass as of 2026-12-22). CI:
+- Run tests: `<venv>/bin/python -m pytest` (166 pass as of 2026-12-22). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -212,7 +212,13 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   None until 3 updates), ttc_scale_s, contact_visible, range_is_bound`.
   `contact_visible` (`geometry.contact_visible`): False when the box is cut by
   an image side (`cut_by_side`, also used by the FCW), the bottom border or
-  the hood; the tracker then takes no range from it. `range_is_bound`: the
+  the hood, or (2026-12-22) ends on an occluder in THIS frame's SegFormer
+  argmax (`label_under_box`: most common label in 3 rows under the box,
+  middle half of its width, in `OCCLUDER_CLASSES` = wall, fence, pole,
+  vegetation, person, rider, bicycle; not car); the tracker then takes no
+  range from it. Measured by `scripts/study_contact_occlusion.py` (proposed
+  on val, confirmed on train: 2.2% of vehicles, median error 25% vs 11%).
+  KITTI evaluations have no images, so they never apply it. `range_is_bound`: the
   track has no range filter yet and its range is the raw (upper-bound) one;
   shown as "<4m", no interval. Result keys include `fcw` (with
   `range_is_bound`), `fov_known`, `ego_row` (hood row or None).
@@ -263,7 +269,7 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (165 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (166 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`
@@ -292,11 +298,13 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near-range NIS was ~15 under 20 m;
   the cause was an overtaking car cut by the image side (not the hood), fixed
-  by `contact_visible`: now 2.5 at 8 Hz. At 10 Hz (12 Hz for vid2) it is
+  by `contact_visible`: now 2.5 at 8 Hz. At 10 Hz (12 Hz for vid2) it was
   10.2 under 20 m, all from oncoming cars behind the concrete median (8-13 m
-  left): the wall hides their wheels, boxes end at its top. Not a filter
-  problem (a 30 m/s velocity prior changed nothing and added 2 noisy KITTI
-  false warnings). Still don't tune noise on vid2 alone.
+  left): the wall hides their wheels, boxes end at its top and read too far.
+  Not a filter problem (a 30 m/s velocity prior changed nothing and added 2
+  noisy KITTI false warnings); fixed by the occluder test in
+  `contact_visible` (SegFormer labels the median 'wall'): now 1.7 under 20 m,
+  3.1 overall. Still don't tune noise on vid2 alone.
 - The on-screen range sigma covers box noise only, not calibration or road
   shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
   prior. KITTI headline (GT boxes, per drive): true FOV + self-cal

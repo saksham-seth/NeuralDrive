@@ -250,3 +250,19 @@ def test_contact_visible():
     assert not contact_visible([200, 150, 300, 255.5])           # reaches the bottom border
     assert contact_visible([200, 90, 260, 125], hood_row=127.0)
     assert not contact_visible([200, 100, 300, 127], hood_row=127.0)   # wheels behind the hood
+
+
+def test_contact_hidden_by_an_occluder_in_the_segmentation():
+    """A box ending on a wall (label 3) ends at the wall's top, not the ground;
+    one ending on road (0) or on another car (13) keeps its range."""
+    from models.geometry import label_under_box
+    seg = np.zeros((256, 512), np.int64)                   # road everywhere
+    seg[131:140, 180:280] = 3                              # a wall under the first box
+    wall_box, road_box = [200, 90, 260, 130], [300, 90, 360, 130]
+    assert label_under_box(wall_box, seg) == 3 and label_under_box(road_box, seg) == 0
+    assert not contact_visible(wall_box, seg=seg)
+    assert contact_visible(road_box, seg=seg)
+    assert contact_visible(wall_box)                       # no segmentation: geometry only
+    seg[131:140, 300:360] = 13                             # the car in front: not an occluder class
+    assert contact_visible(road_box, seg=seg)
+    assert label_under_box([200, 90, 260, 255], seg) is None     # band below the image

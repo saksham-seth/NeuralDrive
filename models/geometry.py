@@ -119,17 +119,42 @@ def cut_by_side(box, width=MODEL_W) -> bool:
     return (x1 <= m or x2 >= width - m) and not (x1 <= width / 2 <= x2)
 
 
-def contact_visible(box, hood_row=None, img_h=MODEL_H, img_w=MODEL_W) -> bool:
+# Cityscapes train ids of things that can stand between the camera and a
+# vehicle's wheels: wall, fence, pole, vegetation, person, rider, bicycle. A
+# box that ends on one of them ends at the occluder, above the hidden ground
+# contact, and reads too far. On Cityscapes 3D train (D-FINE boxes) such
+# vehicles are 2.2% and have a median range error of 25% (+21% bias) against
+# 11% for the rest (scripts/study_contact_occlusion.py).
+OCCLUDER_CLASSES = (3, 4, 5, 8, 11, 12, 18)
+
+
+def label_under_box(box, seg, band_px=3):
+    """Most common segmentation label in the band_px rows just under the box,
+    over the middle half of its width; None if the band is off the image."""
+    x1, _, x2, y2 = box
+    h, w = seg.shape[:2]
+    ya, yb = int(round(y2)) + 1, min(h, int(round(y2)) + 1 + band_px)
+    xa, xb = max(0, int(round(x1 + 0.25 * (x2 - x1)))), min(w, int(round(x2 - 0.25 * (x2 - x1))) + 1)
+    if ya >= yb or xa >= xb:
+        return None
+    labels, counts = np.unique(seg[ya:yb, xa:xb], return_counts=True)
+    return int(labels[counts.argmax()])
+
+
+def contact_visible(box, hood_row=None, img_h=MODEL_H, img_w=MODEL_W, seg=None) -> bool:
     """
     True if the box bottom is a fixed, visible ground point of the object, so
     its range is a measurement. Not when the box is cut by an image side, or
     reaches the bottom border or the camera car's hood: then the real contact
-    is lower, and the range only an upper bound.
+    is lower, and the range only an upper bound. With a segmentation map, also
+    not when the box ends on an occluder (OCCLUDER_CLASSES under it).
     """
     y2 = box[3]
     if cut_by_side(box, img_w) or y2 >= img_h - 1:
         return False
-    return hood_row is None or y2 < hood_row - 1
+    if hood_row is not None and y2 >= hood_row - 1:
+        return False
+    return seg is None or label_under_box(box, seg) not in OCCLUDER_CLASSES
 
 
 class HoodEstimator:
