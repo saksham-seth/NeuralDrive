@@ -65,7 +65,7 @@ pitched up; vid2 ~49 px, camera pitched down; vid3 unchanged at 112 px). The
 *absolute* scale still rests on an uncalibrated FOV/height prior and hasn't
 been measured against ground truth yet. That's Phase 2.
 
-### Still open (status as of 2026-12-21)
+### Still open (status as of 2026-12-22)
 
 **Resolved in Phase 0.** README claims: 80.7% mIoU at the wrong resolution,
 an unreproducible +2.3% multi-task gain, an "epistemic uncertainty" panel that
@@ -75,7 +75,10 @@ dropout described as test-time adaptation. Fix: the README was rewritten so
 it states only measured or tested claims and marks the rest *pending*. The
 panel now shows SegFormer entropy, and the risk score no longer reads it.
 
-**Model and training.**
+**Model and training.** *Moot for the pipeline since the detector swap
+(D-FINE-M, Phase 1): the custom model below is kept as the trained-in-repo
+baseline, with its measured numbers in the README, and is loaded only for the
+FCOS and MC-dropout ablations.*
 - **Train/test scale mismatch.** Training rescales 2048x1024 images by
   0.5-2.0x and then takes a 256x512 crop. Inference squeezes the *whole*
   frame to 256x512 (0.25x). The network never saw objects at inference scale
@@ -114,10 +117,12 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
   to 16:9.~~ Fixed in Phase 0 (tag removed, panels letterboxed).
 - Horizon votes are per *detection*, so one long-lived track (or a persistent
   false positive) dominates the buffer. Vote per track (median per track, then
-  median across tracks) when the tracker is rebuilt.
-- The Cityscapes-trained detector misses most cars on the sample clips (vid2 at
-  8 s: several obvious cars, zero detections). This is now the single biggest
-  limit on everything downstream.
+  median across tracks) when the tracker is rebuilt. *Tried 2026-12-21 (slope
+  from same-track pairs): worse over KITTI tracking's 21 drives (median range
+  error 9.5% -> 11.3%), so not adopted; see section 5.*
+- ~~The Cityscapes-trained detector misses most cars on the sample clips (vid2
+  at 8 s: several obvious cars, zero detections).~~ Fixed by the swap to
+  D-FINE-M (Phase 1): 31.4 AP zero-shot on Cityscapes val against FCOS's 8.6.
 
 **Engineering.**
 - ~~`requirements.txt` empty; stale pins; no `pyproject.toml`.~~ Fixed in
@@ -275,10 +280,10 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 - ~~Tracker with a motion model (ByteTrack-style, Kalman + IoU) with
   class-consistent matching.~~ Done. ~~Still open: run on more than 80 frames
   per clip (6-8 Hz now).~~ Done 2026-12-22: 10 Hz, up to 150 frames.
-- Mask the ego hood (vid2, vid3).
-- Decide the custom EfficientNet+FPN model's fate. Either keep it as "trained
-  from scratch" with its measured numbers, or move it to `legacy/`. It's the
-  only thing trained in-repo, so keeping it with honest numbers is a fine story.
+- ~~Mask the ego hood (vid2, vid3).~~ Done 2026-12-21.
+- ~~Decide the custom EfficientNet+FPN model's fate.~~ Kept as the "trained
+  from scratch" baseline with its measured numbers (58.5% mIoU, 8.6 AP); the
+  pipeline loads it only for the FCOS and MC-dropout ablations.
 
 **Phase 2: distance you can trust (2-3 weeks)**
 
