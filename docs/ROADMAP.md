@@ -118,13 +118,18 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
 
 **Engineering.**
 - ~~`requirements.txt` empty; stale pins; no `pyproject.toml`.~~ Fixed in
-  Phase 0. The `sys.path` hacks in scripts remain.
+  Phase 0. Scripts still put the repo on `sys.path` (the usual idiom for
+  runnable scripts); `calibrate_range_intervals.py` and
+  `fit_contact_offset.py` import the KITTI / Cityscapes 3D runners from
+  sibling scripts.
 - 156 MB git repo (clips, checkpoint, training PNGs). Move them to the Hugging
   Face Hub or Git LFS.
-- Two backends with copy-pasted save logic (`platform/api/worker.py` and
-  `platform/api/demo_storage.py`). One shared engine serves all Gradio users.
-- Dead or placeholder code: `models/bev/projection.py`,
-  `visualization/bev_renderer.py`, empty `scripts/{export_onnx,run_inference}.py`.
+- ~~Two backends with copy-pasted save logic.~~ Fixed 2026-12-21: both use
+  `platform/api/services/results_writer.py`. One shared engine still serves
+  all Gradio users (one request at a time).
+- ~~Dead or placeholder code.~~ Removed 2026-12-21 (`models/bev/projection.py`,
+  `visualization/bev_renderer.py`, `scripts/test_bev.py`, the empty
+  `scripts/{export_onnx,run_inference}.py`, the always-None `bev_grid` key).
 
 ---
 
@@ -470,3 +475,14 @@ NVIDIA non-commercial.
    5 false in 13.3 min (11 with noise; range rate alone 19, box expansion
    alone 14). Most false: drive 0019, self-calibration 31% short. Rule NOT
    changed on these numbers (they would become in-sample).
+   Tried and NOT adopted (2026-12-21): camera-height slope from pairs of the
+   SAME track only (the roadmap's "horizon votes per track"). Diagnosis of
+   0019: with the labels' true object heights the joint fit is right (116.2 /
+   1.61 m vs the road plane's 116.7 / 1.63 m); with one 1.55 m height for all
+   'car' boxes (vans included, as D-FINE calls them) it reads 1.17 m. Only 9
+   distinct cars: pairs of different cars at similar distances drag the
+   slope to zero. Per-track pairs helped 0019 (median range error 31% ->
+   21-24%) but hurt others (0010 7% -> 12%, 0020 6% -> 10% with box noise);
+   over 21 drives the median error went 9.5% -> 11.3% with the same 11 false
+   warnings. A drive with few cars cannot pin the camera height from boxes;
+   that stays a limitation (known FOV + height, or vanishing points).

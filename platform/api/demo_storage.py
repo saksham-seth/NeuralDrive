@@ -9,9 +9,8 @@ from sqlalchemy import case, func, select
 from api.demo_db import SessionLocal
 from api.models.video      import Video, VideoStatus
 from api.models.frame_result import FrameResult
-from api.models.detection  import Detection
-from api.models.event      import Event, EventType
-from api.services.event_detector import detect_events
+from api.models.event      import Event
+from api.services.results_writer import write_results
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -50,62 +49,8 @@ def save_analysis(
         db.add(video)
         db.flush()   # get video.id before writing child records
 
-        # 2. Frame results + detections
-        frame_records = []
-
-        for i, r in enumerate(results):
-            ts            = (i * stride) / max(src_fps, 1)
-            detections    = r.get('detections', [])
-            n_vehicles    = sum(1 for d in detections
-                                if d.get('class_name') in
-                                ('car','truck','bus','motorcycle'))
-            n_pedestrians = sum(1 for d in detections
-                                if d.get('class_name') == 'person')
-
-            fr = FrameResult(
-                video_id      = video.id,
-                frame_idx     = i,
-                timestamp_s   = round(ts, 3),
-                fcw_level     = r['fcw']['level'],
-                lead_ttc_s    = (round(r['fcw']['ttc_s'], 3) if r['fcw']['ttc_s'] is not None else None),
-                n_vehicles    = n_vehicles,
-                n_pedestrians = n_pedestrians,
-            )
-            db.add(fr)
-            db.flush()
-
-            for det in detections:
-                db.add(Detection(
-                    frame_id   = fr.id,
-                    class_name = det.get('class_name', ''),
-                    confidence = round(det.get('confidence', 0), 4),
-                    distance_m = round(det['world_z'], 2) if det.get('world_z') is not None else None,
-                    track_id   = det.get('track_id'),
-                    world_x    = round(det['world_x'], 3) if det.get('world_x') is not None else None,
-                    world_z    = round(det['world_z'], 3) if det.get('world_z') is not None else None,
-                ))
-
-            frame_records.append({
-                'timestamp_s'  : ts,
-                'fcw_level'    : r['fcw']['level'],
-                'lead_ttc_s'   : r['fcw']['ttc_s'],
-                'detections'   : detections,
-                'n_vehicles'   : n_vehicles,
-                'n_pedestrians': n_pedestrians,
-            })
-
-        # 3. Event detection
-        events = detect_events(frame_records)
-        for ev in events:
-            db.add(Event(
-                video_id   = video.id,
-                event_type = ev['event_type'],
-                severity   = ev['severity'],
-                start_s    = ev['start_s'],
-                end_s      = ev['end_s'],
-                peak_value = ev.get('peak_value'),
-                details    = ev.get('details'),
-            ))
+        # 2. Frames, detections and events (shared with the Celery worker)
+        events = write_results(db, video.id, results, src_fps, stride)
 
         db.commit()
 

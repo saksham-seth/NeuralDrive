@@ -38,9 +38,9 @@ def run():
     print(f"   No objects: {clear} (expected clear)")
     assert clear == 'clear'
 
-    # A close car that is not closing is not a warning; one closing at TTC 2 s is
+    # A close car that is not closing is not a warning; one closing at TTC 2 s (both cues) is
     parked = [{'world_x': 0.5, 'world_z': 8.0, 'class_name': 'car', 'range_valid': True, 'ttc_s': None}]
-    closing = [dict(parked[0], ttc_s=2.0)]
+    closing = [dict(parked[0], ttc_s=2.0, ttc_scale_s=2.0)]   # both cues agree
     print(f"   Car at 8 m, not closing: {fcw.update(parked, 0.1)['level']} (expected clear)")
     assert fcw.update(parked, 0.1)['level'] == 'clear'
     print(f"   Car at 8 m, TTC 2 s: {fcw.update(closing, 0.2)['level']} (expected warning)")

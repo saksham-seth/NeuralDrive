@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (158 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (159 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -212,14 +212,13 @@ writes output with linear cross-fades between processed frames.
   `backbone.py` (EffNet-B3+FPN+Dropout2d), `heads/` (FPN seg, FCOS),
   `segformer_module.py`, `depth_module.py`, `geometry.py` (camera,
   ranging, horizon), `intervals.py` (run-time range intervals),
-  `bev/clean_bev.py` (renderer; `bev/projection.py` is now
-  unused legacy), `prediction/` (tracker, trajectory).
+  `bev/clean_bev.py` (BEV renderer), `prediction/` (tracker, trajectory).
 - `inference/`: `engine.py` (per-frame pipeline), `fcw.py` (collision
   warning), `video.py` (frame sampling, smooth output).
 - `training/`, `data/`: Cityscapes seg(+det) training. Checkpoint
   `checkpoints/best_model.pt` = joint seg+det, epoch 40, val mIoU 0.585 @256x512.
 - `visualization/`: camera overlays, depth/uncertainty panels, composer (2x2,
-  1280x720; `_fit_panel` keeps the 2:1 aspect and puts the label in a 40 px bar). `visualization/bev_renderer.py` holds a duplicate, unused renderer.
+  1280x720; `_fit_panel` keeps the 2:1 aspect and puts the label in a 40 px bar).
 - `platform/`: NOT a Python package (the name would shadow stdlib `platform`).
   It holds `api/` (FastAPI, Celery worker, ORM models, event detector, plus
   `demo_db.py`/`demo_storage.py` used by the Gradio History tab; the demo's
@@ -229,7 +228,8 @@ writes output with linear cross-fades between processed frames.
   `alembic.ini` (paths via `%(here)s`), Dockerfile + compose (build context =
   repo root) and smoke scripts. Import `api` with `platform/` on the path:
   pytest does this via `pythonpath`, `demo/app.py` appends it, and Docker sets
-  `PYTHONPATH`. `worker.py` and `demo_storage.py` duplicate the save logic.
+  `PYTHONPATH`. `worker.py` and `demo_storage.py` share `services/results_writer.py`
+  (frame, detection and event rows).
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`; 003
   replaced `frame_results.risk_score` with `fcw_level` + `lead_ttc_s` and the
   `HIGH_RISK` event type with `FCW_WARNING` (tested up/down on SQLite).
@@ -237,7 +237,9 @@ writes output with linear cross-fades between processed frames.
   parsing, nearest-corner GT, crop mapping, road-plane fit, range-error
   summary, drive mapping), `cityscapes3d.py` (3D-box parsing, projection,
   nearest-corner GT, calibrated camera), `conformal.py` (split conformal range intervals: shape
-  sqrt(1 + (Z/z0)^2), quantile, coverage).
+  sqrt(1 + (Z/z0)^2), quantile, coverage), `kitti_tracking.py` (tracking
+  labels, ground-truth TTC, warning agreement, and `run_sequence`: label
+  boxes through geometry + tracker + FCW for one sequence).
 - Phase 3 intervals: `scripts/calibrate_range_intervals.py` (~10 min: runs
   D-FINE on Cityscapes train + val; `--no-cityscapes` for KITTI only) ->
   `results/phase3/` and `models/range_intervals.json` (per group: z0, q at
@@ -250,12 +252,11 @@ writes output with linear cross-fades between processed frames.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (158 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (159 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`
   are manual smoke scripts.
-- Empty placeholder files: `scripts/{export_onnx,run_inference}.py`.
 
 ## Gotchas
 
@@ -266,7 +267,6 @@ writes output with linear cross-fades between processed frames.
   with the ego filter applied to both. Checked: D-FINE scored on its own
   boxes, written as full-res instance masks, gives AP50 = 100, so the GT and
   prediction frames line up.
-- `scripts/test_final.py` asserts `bev_grid` shape, but `bev_grid` is None.
 - Tracker tuning was done by replaying cached detections (all frames of the
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near-range NIS was ~15 under 20 m;

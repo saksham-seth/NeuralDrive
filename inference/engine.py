@@ -342,7 +342,6 @@ class DriveEngine:
         # MiDaS is relative inverse depth, normalised per frame: it is shown in
         # the depth panel but NOT used for metric range (see models/geometry.py).
         depth_map = self._depth_ema
-        bev_grid  = None  # legacy key, kept for API compatibility
 
         # ── Metric range from ground-plane geometry ─────────────────────────
         if self.camera is None:
@@ -421,7 +420,6 @@ class DriveEngine:
             'seg':           seg_map,
             'detections':    tracked,
             'depth':         depth_map,
-            'bev_grid':      bev_grid,
             'bev_rgb':       bev_rgb,
             'trajectories':  trajectories,
             'uncertainty':   uncertainty,

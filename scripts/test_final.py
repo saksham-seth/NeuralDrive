@@ -29,7 +29,6 @@ def run():
     print(f"seg          : {r1['seg'].shape}         (class per pixel, 0-18; 255 = ego zone)")
     print(f"detections   : {len(r1['detections'])} boxes         (count varies; random weights = unpredictable)")
     print(f"depth        : {r1['depth'].shape}       (1=near, 0=far)")
-    print(f"bev_grid     : {r1['bev_grid'].shape}     (400x320 occupancy grid)")
     print(f"bev_rgb      : {r1['bev_rgb'].shape}   (coloured BEV image)")
     print(f"trajectories : {len(r1['trajectories'])} tracks")
     print(f"uncertainty  : {r1['uncertainty'].shape if r1['uncertainty'] is not None else 'None'}")
@@ -40,7 +39,7 @@ def run():
     assert r1['rgb'].shape   == (256, 512, 3),  f"Wrong rgb shape: {r1['rgb'].shape}"
     assert r1['seg'].shape   == (256, 512),      f"Wrong seg shape: {r1['seg'].shape}"
     assert r1['depth'].shape == (256, 512),      f"Wrong depth shape: {r1['depth'].shape}"
-    assert r1['bev_grid'].shape == (400, 320),   f"Wrong bev shape: {r1['bev_grid'].shape}"
+    assert r1['bev_rgb'].shape == (480, 480, 3), f"Wrong BEV shape: {r1['bev_rgb'].shape}"
     assert r1['fcw']['level'] in ('clear', 'caution', 'warning'), f"Bad FCW level: {r1['fcw']}"
 
     depth_min, depth_max = r1['depth'].min(), r1['depth'].max()

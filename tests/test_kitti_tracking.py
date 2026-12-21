@@ -1,16 +1,11 @@
 """KITTI tracking helpers and the TTC evaluation, on synthetic drives."""
 import math
-import os
-import sys
-
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
-
 from evaluation.kitti import KittiObject, bottom_corners
-from evaluation.kitti_tracking import (TrackLabel, gt_motion, model_box, parse_tracking_labels, runs,
-                                       ttc_error_summary, warning_agreement)
+from evaluation.kitti_tracking import (TrackLabel, gt_motion, model_box, parse_tracking_labels, run_sequence,
+                                       runs, ttc_error_summary, warning_agreement)
 from inference.fcw import ForwardCollisionWarning, range_ttc
 from models.geometry import compute_crop
 
@@ -122,7 +117,6 @@ def test_pipeline_ttc_on_a_synthetic_drive(tmp_path, mode):
     """A car in the ego lane closing at 10 m/s, with parked cars either side to
     calibrate on: the pipeline's TTC from the label boxes matches ground truth,
     and the warning fires during the ground-truth warning episode."""
-    import evaluate_kitti_ttc as E
     lines = _approach(z0=45.0, speed=10.0, n=38)
     for k, (x, z0) in enumerate([(-4.0, 12.0), (4.5, 18.0), (-4.5, 26.0), (4.0, 35.0), (-4.0, 48.0)]):
         # parked: closing at the ego speed (10 m/s), until they leave the view
@@ -133,7 +127,7 @@ def test_pipeline_ttc_on_a_synthetic_drive(tmp_path, mode):
     (tmp_path / 'training' / 'label_02' / '0000.txt').write_text("\n".join(lines) + "\n")
     (tmp_path / 'training' / 'calib' / '0000.txt').write_text(
         "P2: " + " ".join(f"{v:.6e}" for v in P2.ravel()) + "\n")
-    recs, agree, _ = E.run_sequence(str(tmp_path), '0000', (W, H), mode, noisy=False)
+    recs, agree, _ = run_sequence(str(tmp_path), '0000', (W, H), mode, noisy=False)
     lead = [r for r in recs if r['gt_id'] == 0 and r['ttc'] is not None]
     assert len(lead) > 10
     err = np.median([abs(r['ttc'] - r['ttc_gt']) / r['ttc_gt'] for r in lead])

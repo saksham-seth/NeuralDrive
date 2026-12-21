@@ -16,3 +16,4 @@ results/**/*_first*.md
 # Datasets (downloaded separately; licences forbid redistribution)
 data/cityscapes/
 data/kitti/
+debug_outputs/
