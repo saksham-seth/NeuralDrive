@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (159 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (162 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -180,7 +180,11 @@ warning's object is coloured by level and carries its interval; badge
 
 Video loop (`inference/video.py`): samples `max_frames=80` at
 `stride = total // 80`, calls `engine.reset(frame_dt=stride/fps)` first, and
-writes output with linear cross-fades between processed frames.
+`write_video(video_path, results, stride, out)` re-reads the source: frames
+between processed ones are the real image with track boxes/ranges
+interpolated (`interpolate_result`), depth/entropy blended, seg/FCW/BEV from
+the nearer processed frame (the old dashboard cross-fade showed every label
+twice). `to_model_frame` (engine) is the crop+resize both use.
 
 ## Conventions and invariants
 
@@ -252,7 +256,7 @@ writes output with linear cross-fades between processed frames.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (159 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (162 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`

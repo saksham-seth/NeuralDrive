@@ -32,21 +32,23 @@ _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
 _STD  = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
 
 
-def _preprocess(rgb_frame):
+def to_model_frame(rgb_frame):
     """
-    Robust preprocessing for any dashcam resolution or aspect ratio.
-
-    Strategy: centre-crop to 2:1 aspect ratio first, THEN resize to 256x512.
-    Why crop rather than stretch? Stretching changes the geometry the model
-    learned — a stretched car looks different from a real car. Cropping
-    preserves geometry. We always crop from the top because road is at bottom.
+    Any dashcam frame -> the 256x512 RGB model frame: crop to 2:1 first (keep
+    the bottom of tall frames, centre wide ones), then resize. Cropping, not
+    stretching, keeps the geometry the models learned. The crop math lives in
+    models.geometry.compute_crop, shared with the camera model.
     """
     H, W = rgb_frame.shape[:2]
-    c = compute_crop(H, W, MODEL_H, MODEL_W)   # single source of truth, shared with CameraModel
+    c = compute_crop(H, W, MODEL_H, MODEL_W)
     rgb_frame = rgb_frame[c.y0:c.y0 + c.crop_h, c.x0:c.x0 + c.crop_w]
+    pil = Image.fromarray(rgb_frame).resize((MODEL_W, MODEL_H), Image.BILINEAR)
+    return np.array(pil, dtype=np.uint8)
 
-    pil     = Image.fromarray(rgb_frame).resize((MODEL_W, MODEL_H), Image.BILINEAR)
-    resized = np.array(pil, dtype=np.uint8)
+
+def _preprocess(rgb_frame):
+    """(normalised input tensor, 256x512 uint8 model frame) for any dashcam frame."""
+    resized = to_model_frame(rgb_frame)
 
     tensor = torch.from_numpy(resized).float() / 255.0
     tensor = tensor.permute(2, 0, 1)

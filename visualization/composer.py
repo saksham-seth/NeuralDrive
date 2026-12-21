@@ -102,12 +102,3 @@ def make_combined_frame(result):
     grid[:, CAM_W-1:CAM_W+1] = (40, 42, 50)
 
     return grid    # (720, 1280, 3) uint8 RGB
-
-
-def compose_video(results, options=None):
-    """
-    Build the list of combined grid frames for the full video.
-    Returns a dict with a single 'combined' key for backward compat.
-    """
-    frames = [make_combined_frame(r) for r in results]
-    return {'combined': frames}

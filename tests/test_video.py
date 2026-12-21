@@ -1,0 +1,42 @@
+"""Output video between processed frames (inference/video.py)."""
+import numpy as np
+import pytest
+
+from inference.video import interpolate_result
+
+
+def _res(dets, depth=0.0, level='clear'):
+    return {'detections': dets, 'depth': np.full((4, 8), depth, np.float32),
+            'uncertainty': np.zeros((4, 8), np.float32), 'seg': np.zeros((4, 8), np.int64),
+            'fcw': {'level': level}, 'rgb': None}
+
+
+def _car(tid, box, z):
+    return {'track_id': tid, 'class_name': 'car', 'box': box, 'world_x': 0.0, 'world_z': z}
+
+
+def test_boxes_of_a_track_move_between_frames_not_double():
+    a = _res([_car(1, [100, 50, 140, 80], 20.0)], depth=0.0)
+    b = _res([_car(1, [120, 50, 160, 90], 18.0)], depth=1.0, level='caution')
+    rgb = np.ones((4, 8, 3), np.uint8)
+    m = interpolate_result(a, b, 0.25, rgb)
+    assert len(m['detections']) == 1
+    assert m['detections'][0]['box'] == [105, 50, 145, 82]
+    assert m['detections'][0]['world_z'] == pytest.approx(19.5)
+    assert m['depth'][0, 0] == pytest.approx(0.25)
+    assert m['rgb'] is rgb and m['fcw']['level'] == 'clear'          # nearer frame: a
+    assert interpolate_result(a, b, 0.75, rgb)['fcw']['level'] == 'caution'
+
+
+def test_tracks_seen_once_show_in_the_nearer_half():
+    a = _res([_car(1, [0, 0, 10, 10], 10.0), _car(2, [20, 0, 30, 10], 12.0)])
+    b = _res([_car(1, [2, 0, 12, 10], 9.0), _car(3, [40, 0, 50, 10], 30.0)])
+    early = {d['track_id'] for d in interpolate_result(a, b, 0.3, None)['detections']}
+    late = {d['track_id'] for d in interpolate_result(a, b, 0.6, None)['detections']}
+    assert early == {1, 2} and late == {1, 3}
+
+
+def test_missing_panels_fall_back_to_the_nearer_result():
+    a, b = _res([]), _res([])
+    a['uncertainty'] = None
+    assert interpolate_result(a, b, 0.2, None)['uncertainty'] is None

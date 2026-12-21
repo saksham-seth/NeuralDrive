@@ -9,7 +9,6 @@ sys.path.append(_ROOT)
 # History/Analytics tabs reuse the platform's storage layer (platform/api)
 sys.path.append(os.path.join(_ROOT, 'platform'))
 
-import cv2
 import torch
 import pandas as pd
 import gradio as gr
@@ -17,8 +16,7 @@ import gradio as gr
 from api.demo_db         import init_demo_db
 from api.demo_storage    import save_analysis, get_history, get_video_events, get_analytics
 from inference.engine    import DriveEngine
-from inference.video     import process_video, write_video_smooth
-from visualization.composer import compose_video
+from inference.video     import process_video, write_video
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -56,14 +54,6 @@ print("Ready.")
 
 # ── Core processing ───────────────────────────────────────────────────────────
 
-def _write(frames, fps, path):
-    h, w = frames[0].shape[:2]
-    out  = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h))
-    for f in frames:
-        out.write(cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
-    out.release()
-
-
 def process(video_path, hfov_deg=None, progress=gr.Progress()):
     """
     Analyse a clip and store results. hfov_deg: the camera's horizontal FOV if
@@ -100,12 +90,9 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
         return None, "Could not read video.", ""
 
     progress(0.80, desc="Rendering output...")
-    rendered = compose_video(results)
-
-    progress(0.88, desc="Saving video...")
     tmp  = tempfile.mkdtemp()
     path = os.path.join(tmp, "output.mp4")
-    write_video_smooth(rendered['combined'], src_fps, stride, path)
+    write_video(video_path, results, stride, path)
 
     progress(0.93, desc="Storing results to database...")
     filename  = os.path.basename(video_path)

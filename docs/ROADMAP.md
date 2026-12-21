@@ -104,9 +104,10 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
   ("LOW LIGHT" = sky < 4%, which also fires under trees and in tunnels).
   *Lane drift and scene type were removed in Phase 0; the risk score was
   replaced by a TTC-based forward-collision warning in Phase 3.*
-- The output video cross-fades pixels between processed frames, which ghosts
-  boxes and text. Interpolating the *annotations* and rendering every frame
-  would be cleaner.
+- ~~The output video cross-fades pixels between processed frames, which ghosts
+  boxes and text.~~ Fixed 2026-12-21: every output frame is the real source
+  frame with track boxes interpolated between processed frames
+  (`inference/video.py::write_video`).
 - ~~Scenario tag hidden under the panel label; composer stretching 2:1 panels
   to 16:9.~~ Fixed in Phase 0 (tag removed, panels letterboxed).
 - Horizon votes are per *detection*, so one long-lived track (or a persistent

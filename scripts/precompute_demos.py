@@ -4,8 +4,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 from inference.engine       import DriveEngine
-from inference.video        import process_video, write_video_smooth
-from visualization.composer import compose_video
+from inference.video        import process_video, write_video
 
 CHECKPOINT    = 'checkpoints/best_model.pt'
 SAMPLE_CLIPS  = [
@@ -41,8 +40,7 @@ for clip_path in SAMPLE_CLIPS:
 
     print(f'\nProcessing: {clip_path}')
     results, src_fps, stride = process_video(clip_path, engine, max_frames=80)
-    rendered = compose_video(results)
-    write_video_smooth(rendered['combined'], src_fps, stride, out_path)
+    write_video(clip_path, results, stride, out_path)
     print(f'Saved: {out_path}')
 
 print('\nDone. All sample clips pre-computed.')
