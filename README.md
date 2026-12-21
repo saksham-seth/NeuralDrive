@@ -29,6 +29,14 @@ segmentation confidence.
 
 ---
 
+## Pipeline
+
+![Pipeline: detector, ground-plane range, tracker, two time-to-collision cues and the warning, each with what it was measured on](docs/assets/architecture.png)
+
+Drawn by [`scripts/make_architecture_figure.py`](scripts/make_architecture_figure.py) (also as
+[SVG](docs/assets/architecture.svg)). Segmentation and depth feed the display only; distance and
+time to collision come from the detector's boxes and the camera geometry.
+
 ## How range works
 
 A monocular network cannot recover metric scale on its own, so range comes from geometry
