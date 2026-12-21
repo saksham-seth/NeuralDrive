@@ -3,8 +3,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy.orm import Session
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func
 
 from api.demo_db import SessionLocal
 from api.models.video      import Video, VideoStatus

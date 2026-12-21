@@ -186,7 +186,6 @@ def render_legend_strip(frame, seg_map):
     for cls_id in top_classes:
         if cls_id >= len(CLASS_NAMES):
             continue
-        from visualization.colors import SEG_COLORS
         color = tuple(int(v) for v in SEG_COLORS[cls_id])
         name = CLASS_NAMES[cls_id][:5]
 

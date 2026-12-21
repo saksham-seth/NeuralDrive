@@ -4,7 +4,6 @@ import numpy as np
 from PIL import Image
 
 import torch
-import torch.nn.functional as F
 from torchvision.ops import nms
 
 from models.neuraldrive          import NeuralDrive

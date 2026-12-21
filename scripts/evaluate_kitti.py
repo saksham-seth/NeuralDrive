@@ -50,7 +50,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, KITTI_TO_PIPELINE, VEHICLE_TYPES,
+from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, VEHICLE_TYPES,
                               calib_group_key, camera_from_road_plane, fit_road_plane,
                               image_sizes_from_labels, load_drive_mapping,
                               camera_from_calib, hfov_deg, inside_crop, is_moderate,
@@ -58,7 +58,7 @@ from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, KITTI_TO_PIPELINE, VEHICLE_
                               range_error_summary, to_model_box)
 from inference.engine import MODEL_H, MODEL_W
 from models.detector import CLASS_GROUP
-from models.geometry import CameraModel, HorizonEstimator, box_edge_sigma_px, compute_crop, contact_offset_m
+from models.geometry import CameraModel, HorizonEstimator, compute_crop, contact_offset_m
 from models.prediction.tracker import greedy_match, iou_matrix
 
 MODES = ('oracle', 'level', 'prior', 'prior_horizon', 'prior_selfcal', 'truefov_horizon',

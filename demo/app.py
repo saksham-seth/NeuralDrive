@@ -55,7 +55,7 @@ PRECOMPUTED = {
 
 # ── Startup ───────────────────────────────────────────────────────────────────
 
-print(f"Initialising database...")
+print("Initialising database...")
 init_demo_db()
 
 print(f"Loading NeuralDrive on {DEVICE}...")

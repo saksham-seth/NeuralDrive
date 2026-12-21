@@ -3,9 +3,8 @@ os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
-import torch
 
-from inference.engine import DriveEngine, _preprocess
+from inference.engine import _preprocess
 from inference.fcw import ForwardCollisionWarning
 
 def run():
@@ -54,7 +53,7 @@ def run():
              'confidence': 0.8, 'world_x': 0.0, 'world_z': 20.0}
     det2 = {'box': [110, 50, 210, 150], 'class_id': 2, 'class_name': 'car',
              'confidence': 0.8, 'world_x': 0.0, 'world_z': 19.5}
-    r1 = tracker.update([det1])
+    tracker.update([det1])
     r2 = tracker.update([det2])
     # The Kalman update lands between the prediction (100) and the measurement (110)
     smoothed_x1 = r2[0]['box'][0]

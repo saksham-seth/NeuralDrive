@@ -1,7 +1,6 @@
 import torch
 import torch.nn.functional as F
 from PIL import Image
-import numpy as np
 
 MODEL_H = 256
 MODEL_W = 512

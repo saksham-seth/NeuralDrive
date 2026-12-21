@@ -4,7 +4,6 @@ os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
-import torch
 
 from inference.engine import DriveEngine
 

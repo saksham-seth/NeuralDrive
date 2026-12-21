@@ -5,7 +5,6 @@ The headline regression test is test_closer_car_has_smaller_range: the old
 pipeline computed Z = midas_inverse_depth * 60, so moving closer to a car made
 its reported distance go UP.
 """
-import math
 
 import numpy as np
 import pytest

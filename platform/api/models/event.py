@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Integer, Float, String, ForeignKey, JSON, Enum
+from sqlalchemy import Integer, Float, ForeignKey, JSON, Enum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from api.models.base import Base
 
