@@ -1,10 +1,6 @@
 import cv2
 import numpy as np
-from visualization.colors import (
-    SEG_COLORS, DET_BOX_COLORS,
-    RISK_LOW_COLOR, RISK_MED_COLOR, RISK_HIGH_COLOR,
-    RISK_LOW_THRESH, RISK_HIGH_THRESH,
-)
+from visualization.colors import SEG_COLORS, DET_BOX_COLORS, FCW_COLORS, RANGE_LABEL_COLOR
 from data.class_info import CLASS_NAMES
 
 
@@ -49,42 +45,49 @@ def render_detection_boxes(frame, detections):
 
 
 # -----------------------------------------------------------------------
-# Following distance — displayed below each vehicle box
+# Range — displayed below each vehicle box
 # -----------------------------------------------------------------------
 
-def render_following_distance(frame, detections):
+def _range_text(z, interval):
+    return f"{z:.0f}m ({interval[0]:.0f}-{interval[1]:.0f})" if interval else f"{z:.0f}m"
+
+
+def render_range_labels(frame, detections, fcw=None):
     """
-    Shows distance in metres below each vehicle.
-    Green > 20m (safe), Orange 10-20m (caution), Red < 10m (danger).
-    This is the most immediately understandable safety metric for non-tech viewers.
+    Range in metres below each vehicle, in a neutral colour: distance alone
+    says nothing about danger. The object the collision warning is about gets
+    the warning level's colour and, when the FOV is known, its 90% interval.
+    Labels are placed the warning's object first, then nearest first, and one
+    that would overlap a placed label is left out (queues of cars otherwise
+    print over each other).
     """
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    for det in detections:
-        if det.get('class_name') not in ('car', 'truck', 'bus', 'motorcycle'):
+    font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.42
+    threat_id = fcw.get('track_id') if fcw else None
+    is_threat = lambda d: threat_id is not None and d.get('track_id') == threat_id
+    placed = []                                    # (rect, text, colour)
+    for det in sorted(detections, key=lambda d: (not is_threat(d), d.get('world_z', 999))):
+        threat = is_threat(det)
+        if det.get('class_name') not in ('car', 'truck', 'bus', 'motorcycle') and not threat:
             continue
         wz = det.get('world_z', 999)
         if wz > 55 or wz < 2:
             continue
-
-        x1, y1, x2, y2 = det['box']
-        cx = (x1 + x2) // 2
-        text = f"{wz:.0f}m"
-
-        if wz > 20:
-            color = (50, 220, 50)
-        elif wz > 10:
-            color = (255, 165, 0)
+        if threat:
+            text, color = _range_text(wz, det.get('range_interval_m')), FCW_COLORS[fcw['level']]
         else:
-            color = (255, 50, 50)
-
-        rgb = tuple(int(v) for v in color)
-
-        (tw, th), _ = cv2.getTextSize(text, font, 0.42, 1)
-        tx = cx - tw // 2
-        ty = y2 + th + 6
-        if ty < frame.shape[0] - 2:
-            cv2.rectangle(frame, (tx - 2, y2 + 2), (tx + tw + 2, ty + 2), (0, 0, 0), -1)
-            cv2.putText(frame, text, (tx, ty), font, 0.42, rgb, 1, cv2.LINE_AA)
+            text, color = _range_text(wz, None), RANGE_LABEL_COLOR
+        x1, y1, x2, y2 = det['box']
+        (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
+        tx, ty = (x1 + x2) // 2 - tw // 2, y2 + th + 6
+        rect = (tx - 2, y2 + 2, tx + tw + 2, ty + 2)
+        if ty >= frame.shape[0] - 2 or any(
+                rect[0] < r[2] and r[0] < rect[2] and rect[1] < r[3] and r[1] < rect[3]
+                for r, _, _ in placed):
+            continue
+        placed.append((rect, text, tuple(int(v) for v in color)))
+    for (rx1, ry1, rx2, ry2), text, rgb in placed:
+        cv2.rectangle(frame, (rx1, ry1), (rx2, ry2), (0, 0, 0), -1)
+        cv2.putText(frame, text, (rx1 + 2, ry2 - 2), font, scale, rgb, 1, cv2.LINE_AA)
     return frame
 
 
@@ -121,30 +124,34 @@ def render_velocity_labels(frame, detections):
 
 
 # -----------------------------------------------------------------------
-# Risk badge — MOVED to bottom-center to avoid Gradio camera icon overlap
+# Forward-collision warning badge, bottom centre (clear of Gradio's icons)
 # -----------------------------------------------------------------------
 
-def _risk_color(risk):
-    if risk < RISK_LOW_THRESH:
-        return RISK_LOW_COLOR
-    if risk < RISK_HIGH_THRESH:
-        return RISK_MED_COLOR
-    return RISK_HIGH_COLOR
+def fcw_badge_text(fcw):
+    """'WARNING  TTC 2.1 s  car 12m (10-14)'; 'CLEAR  lead car 24m'; 'CLEAR'."""
+    level = fcw['level']
+    parts = [level.upper()]
+    if fcw.get('ttc_s') is not None and level != 'clear':
+        parts.append(f"TTC {fcw['ttc_s']:.1f} s")
+    if fcw.get('range_m') is not None:
+        lead = f"{fcw.get('class_name') or 'object'} {_range_text(fcw['range_m'], fcw.get('range_interval_m'))}"
+        parts.append(lead if level != 'clear' else f"lead {lead}")
+    return "  ".join(parts)
 
 
-def render_risk_badge(frame, risk_score):
+def render_fcw_badge(frame, fcw):
     H, W = frame.shape[:2]
-    color = tuple(int(v) for v in _risk_color(risk_score))
-
+    color = tuple(int(v) for v in FCW_COLORS[fcw['level']])
     font  = cv2.FONT_HERSHEY_SIMPLEX
+    if fcw['level'] == 'warning':                       # frame the whole view in red
+        cv2.rectangle(frame, (1, 1), (W - 2, H - 2), color, 3)
 
-    text = f"RISK  {risk_score:.0f}%"
-    (tw, th), _ = cv2.getTextSize(text, font, 0.52, 1)
-
-    x = (W - tw) // 2 - 8
+    text = fcw_badge_text(fcw)
+    (tw, th), _ = cv2.getTextSize(text, font, 0.45, 1)
+    x = max(4, (W - tw) // 2 - 8)
     y = H - 10
     cv2.rectangle(frame, (x - 4, y - th - 6), (x + tw + 12, y + 4), (5, 5, 15), -1)
-    cv2.putText(frame, text, (x + 4, y - 2), font, 0.52, color, 1, cv2.LINE_AA)
+    cv2.putText(frame, text, (x + 4, y - 2), font, 0.45, color, 1, cv2.LINE_AA)
     return frame
 
 
@@ -190,7 +197,7 @@ def render_legend_strip(frame, seg_map):
 # -----------------------------------------------------------------------
 
 def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
-                         risk_score, show_seg=True, seg_alpha=0.45):
+                         fcw, show_seg=True, seg_alpha=0.45):
     """
     Compose the annotated camera frame.
     Controls have been removed from the public API — the frame always shows
@@ -202,10 +209,10 @@ def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
         frame = render_seg_overlay(frame, seg_map, alpha=seg_alpha)
 
     frame = render_detection_boxes(frame, detections)
-    frame = render_following_distance(frame, detections)
+    frame = render_range_labels(frame, detections, fcw)
     frame = render_velocity_labels(frame, detections)
 
     frame = render_legend_strip(frame, seg_map)
-    frame = render_risk_badge(frame, risk_score)
+    frame = render_fcw_badge(frame, fcw)
 
     return frame

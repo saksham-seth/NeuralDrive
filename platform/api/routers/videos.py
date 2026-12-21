@@ -3,7 +3,7 @@ import uuid
 import aiofiles
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from api.database import get_db
 from api.models.video import Video, VideoStatus
 from api.models.frame_result import FrameResult
@@ -75,8 +75,8 @@ async def get_video(video_id: int, db: AsyncSession = Depends(get_db)):
 
     stats = await db.execute(
         select(
-            func.avg(FrameResult.risk_score).label("avg_risk"),
-            func.max(FrameResult.risk_score).label("max_risk"),
+            func.avg(case((FrameResult.fcw_level == "warning", 1.0), else_=0.0)).label("warn_share"),
+            func.min(FrameResult.lead_ttc_s).label("min_ttc"),
             func.count(FrameResult.id).label("total_frames"),
             func.sum(FrameResult.n_vehicles).label("total_detections"),
         ).where(FrameResult.video_id == video_id)
@@ -94,8 +94,8 @@ async def get_video(video_id: int, db: AsyncSession = Depends(get_db)):
         status          = video.status,
         created_at      = video.created_at,
         processed_at    = video.processed_at,
-        avg_risk_score  = round(row.avg_risk, 1) if row.avg_risk else None,
-        max_risk_score  = round(row.max_risk, 1) if row.max_risk else None,
+        warning_frame_share = round(row.warn_share, 3) if row.warn_share is not None else None,
+        min_ttc_s       = round(row.min_ttc, 2) if row.min_ttc is not None else None,
         total_frames    = row.total_frames or 0,
         total_detections= row.total_detections or 0,
         event_count     = event_count,

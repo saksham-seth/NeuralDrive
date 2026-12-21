@@ -1,25 +1,28 @@
 # NeuralDrive
 
-**Geometry-grounded perception from a single, uncalibrated dashcam.** NeuralDrive
-detects and tracks road users, estimates their metric range and time-to-collision
-from ground-plane geometry, and renders a four-panel dashboard: scene, bird's-eye
-view, depth, and segmentation confidence.
+**Geometry-grounded forward-collision warning from a single, uncalibrated dashcam.**
+NeuralDrive detects and tracks road users, estimates their metric range and
+time-to-collision from ground-plane geometry, warns when the object ahead is closing
+fast, and renders a four-panel dashboard: scene, bird's-eye view, depth, and
+segmentation confidence.
 
 [![tests](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml/badge.svg)](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-> **Status: rewrite in progress, Phase 0 (honest baseline).** The goal is a forward-collision
+> **Status: rewrite in progress, Phase 3 (collision warning).** The goal is a forward-collision
 > warning that works from any dashcam: detect → track → metric distance → time-to-collision,
 > each part measured on a public benchmark, with uncertainty intervals checked against
-> ground truth. Plan and audit: [`docs/ROADMAP.md`](docs/ROADMAP.md). Numbers below are
-> either measured and reproducible, or marked *pending*.
+> ground truth. Detection, distance and distance intervals are measured; the warning runs,
+> but its time-to-collision has no ground truth yet. Plan and audit:
+> [`docs/ROADMAP.md`](docs/ROADMAP.md). Numbers below are either measured and reproducible,
+> or marked *pending*.
 
 ![NeuralDrive dashboard on a suburban clip](docs/assets/dashboard_vid3.jpg)
 
 | Panel | What it shows |
 |---|---|
-| **Scene** (top left) | SegFormer-B2 segmentation, D-FINE detections with track IDs, ground-plane range |
+| **Scene** (top left) | SegFormer-B2 segmentation, D-FINE detections with track IDs, ground-plane range, the forward-collision warning (badge; red border while warning) |
 | **Bird's-eye view** (top right) | Tracked objects in metric ego coordinates, drivable corridor, trajectories rolled out from each track's Kalman state |
 | **Depth** (bottom left) | MiDaS-small *relative* inverse depth, for visualisation only (no metric meaning) |
 | **Segmentation entropy** (bottom right) | Normalised per-pixel predictive entropy of the displayed segmentation (0 = certain, 1 = uniform) |
@@ -50,16 +53,46 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   visible point (tyre contact, bumper underside), which lies behind the nearest corner. So the
   range is shortened by a fixed distance per class, fitted on Cityscapes 3D train: 0.69 m for
   cars, 1.04 m for trucks, 1.56 m for buses, 0.24–0.28 m for two-wheelers, none for pedestrians.
-- **Prior:** only the focal length is left, from an assumed 90° horizontal FOV
-  (`DriveEngine(hfov_deg)`). A wrong FOV scales every range by the same factor: −13% on KITTI's
-  81.5° lens, −55% on Cityscapes' 48.7° lens. Ordering is unaffected, but absolute range and TTC
-  are only as good as this number.
+- **Prior:** only the focal length is left. Unless the FOV is given (`DriveEngine(hfov_deg=...)`,
+  or the field in the demo), it comes from an assumed 90° horizontal FOV. A wrong FOV scales
+  every range by the same factor: −13% on KITTI's 81.5° lens, −55% on Cityscapes' 48.7° lens.
+  Ordering is unaffected, and so is time-to-collision (range and closing speed scale together),
+  but absolute range is only as good as this number, so distance intervals are shown only when
+  the FOV is given.
 - **Tracking:** ByteTrack-style association ([Zhang et al. 2022](https://arxiv.org/abs/2110.06864))
   with buffered IoU for small, distant boxes ([Yang et al. 2023](https://arxiv.org/abs/2211.14317)),
   a Kalman filter on each box, and a second Kalman filter on each object's ground-plane position.
   That filter's measurement noise is the geometry's own `σ_Z`, it down-weights outliers (a box
   bottom hidden by the hood), and it gives closing speed with an uncertainty, in m/s.
   `TTC = Z / closing speed` is shown only when closing exceeds 0.5 m/s and its 1σ uncertainty.
+
+## How the warning works
+
+[`inference/fcw.py`](inference/fcw.py). Each frame, the warning is about one object: the tracked
+object in the ego lane (centre within 1.8 m of the camera axis) with the shortest time to
+collision. Its level is *warning* at TTC ≤ 2.5 s and *caution* at ≤ 4 s, held for 1 s so it does
+not flicker. These thresholds are a design choice, not fitted to anything.
+
+- **Two TTCs that must agree.** One from the range filter (range / closing speed), one from the
+  box's growth: box height goes as 1/range, so `h / (dh/dt)` is the same TTC with no horizon,
+  camera height or focal length in it (the scale-change cue single-camera FCW has long used).
+  It comes from a small Kalman filter on `K/h`, which falls linearly at a constant closing speed;
+  filtering `h` itself lags (+25% at 3 s on a synthetic approach). The warning uses the later
+  of the two TTCs, and only when the box is growing by 2σ or more.
+- **Why.** With range rate alone, the first version warned in 36%, 45% and 25% of the sample
+  clips' frames. On vid1 the warnings came from boxes about 5 px tall, 20–60 m ahead, whose
+  ground-plane range swings by metres between frames while the boxes do not grow. On vid2, range
+  rate read a real approach as more urgent than box growth did (TTC 1.5 s against 2.5 s), and a
+  tracking bug, since fixed, put a car from far to the left in the lane. On vid3, a parked car
+  cut by the image edge (below). With both cues, vid1 (highway) never warns.
+  vid2 gives a caution, then a 1 s warning at TTC 2.5 s, as the car closes from 75 m to 20 m on
+  a slower car at about 13 m/s. vid3 gives a 2 s caution approaching cars queued at the end of a
+  street. These clips have no ground truth: that reading is by eye.
+- **Boxes cut by the image side** are never in the lane unless they cover the image centre: the
+  part in view is nearer the middle, so a parked car being passed slid "into" the lane as the
+  image edge cut it.
+- **What it does not know.** The lane is a straight 3.6 m corridor, so an oncoming car on a bend
+  can count as in path. Velocities are relative to the ego car, which is what TTC needs.
 
 The geometry is unit-tested against synthetic projections ([`tests/test_geometry.py`](tests/test_geometry.py),
 [`tests/test_kitti.py`](tests/test_kitti.py)): range recovery from 3 m to 70 m, monotonicity, joint
@@ -78,8 +111,8 @@ KITTI objects under true calibration.
 | Vehicle distance error, true FOV + self-calibration | 4.4% / 5.8% / 8.2% / 15.2% | median relative error at 0–10 / 10–20 / 20–40 / 40+ m; KITTI, 13,749 vehicles, ground-truth boxes, calibrated per drive (table below) | measured |
 | Same, end to end: D-FINE's own boxes, a second camera | 7.6% / 7.3% / 12.4% / 17.5% | Cityscapes 3D val, 1,470 vehicles, D-FINE boxes matched at IoU ≥ 0.5 (95% found), true FOV (table below) | measured |
 | Same, with the demo's 90° FOV guess | −13% (KITTI), −55% (Cityscapes) | a constant scale per camera | measured |
-| Coverage of 90% distance intervals (vehicles) | 90.0% new drive; 74–97% new KITTI day; 82% Cityscapes | split conformal on KITTI ground-truth boxes, true FOV ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | measured; not on screen yet |
-| Coverage of TTC intervals | *pending* | needs ground-truth velocity | Phase 3 |
+| Coverage of 90% distance intervals (vehicles) | 90.9% on new Cityscapes cities (79–94% per city); 95.9% on new KITTI drives | split conformal on two cameras (KITTI ground-truth boxes, Cityscapes 3D train with D-FINE boxes), true FOV ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | measured; on screen when the FOV is given |
+| Time-to-collision error | *pending* | needs ground-truth closing speeds (e.g. KITTI tracking labels) | Phase 3 |
 | Throughput | 0.22 s / frame | end to end, 1080p input, Apple M3 Pro (MPS) | measured |
 
 **Distance on KITTI.** All 7,481 training frames; 13,749 vehicles (KITTI "moderate": box ≥ 25 px,
@@ -146,21 +179,32 @@ filter. The only thing fitted on Cityscapes is the contact offset, on the traini
 **Distance intervals (Phase 3).** The box-noise σ is right for the tracker's filter, but the error
 that matters for an interval persists over a whole drive: the road surface under the object
 (a roughly constant relative error) and the horizon (an error that grows with range). The interval
-is `Z · exp(±q · sqrt(1 + (Z/z0)²))`, with `z0` and `q` from split conformal prediction on KITTI
+is `Z · exp(±q · sqrt(1 + (Z/z0)²))`, with `z0` and `q` from split conformal prediction
 ([`evaluation/conformal.py`](evaluation/conformal.py),
-[`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)). The 90% interval is
-8.7–11.5 m at 10 m, 16.6–24.1 m at 20 m and 29–55 m at 40 m. Coverage of the 90% interval for
-vehicles:
+[`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)).
 
-| Held out | Coverage | Notes |
+Calibrated on KITTI alone, the 90% interval covered 90.0% of vehicles on held-out KITTI drives
+but 82% on Cityscapes: a new camera has errors the calibration never saw. So vehicles are
+calibrated on two cameras: KITTI's ground-truth boxes, and Cityscapes 3D train run end to end
+(D-FINE boxes, self-calibration per city, contact offset). Each camera gets its own quantile and
+the larger is used, so each keeps its 90% guarantee; pooled, KITTI's 13,744 vehicles would
+outvote Cityscapes' 8,032. Cityscapes, with detected boxes and a narrow lens, sets the width
+(q = 0.171 against KITTI's 0.127): the 90% interval is 8.2–12.2 m at 10 m, 15.5–25.8 m at 20 m
+and 26–60 m at 40 m. Coverage of the 90% interval for vehicles:
+
+| Calibrated on → tested on | Coverage | Notes |
 |---|---|---|
-| Whole drives (10-fold), camera seen before | 90.0% | 89.8–90.1% in every range bin; 23% of drives individually fall below 80% |
-| A whole recording day (new camera) | 74–97% (87% pooled) | one day's roads are harder than the other three predict |
-| Cityscapes, D-FINE boxes (new camera, car, country) | 82% | 79–83% in every range bin; 52% under 10 m without the contact offset |
+| **KITTI + Cityscapes train → Cityscapes val** (3 cities in neither) | **90.9%** | 89.7–92.7% per range bin; frankfurt 89.8%, lindau 79.2%, munster 94.3% |
+| KITTI + Cityscapes train → KITTI drives held out (10-fold) | 95.9% | wider than KITTI needs |
+| KITTI → KITTI drives held out | 90.0% | 23% of drives individually fall below 80% |
+| KITTI → a held-out KITTI recording day (new camera) | 74–97% (87% pooled) | one day's roads are harder than the other three predict |
+| KITTI → Cityscapes val | 81.6% | why the second camera is in the calibration |
+| Cityscapes train → KITTI | 95.9% | |
 | KITTI, FOV guessed | 64% | intervals assume the lens FOV is known |
 
-Pedestrian intervals cover 85% on held-out drives. TTC intervals need ground-truth velocity and
-are not measured.
+A third camera is still not guaranteed 90%: the spread over KITTI days and Cityscapes cities
+(74–97%) is the honest expectation. Pedestrian intervals are calibrated on KITTI alone (there
+are no Cityscapes 3D pedestrian boxes) and cover 85% on held-out drives; two-wheelers get none.
 
 **Segmentation and detection on Cityscapes val.** Full tables (per class, recall by object size)
 in [`results/phase0/cityscapes_val.md`](results/phase0/cityscapes_val.md).
@@ -184,7 +228,7 @@ and 49 IDs with mean track lifetimes of 1.4, 0.5 and 2.1 s.
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
 | vid1 (highway, 6 Hz) | 41 | 3.8 s | 37% | 2.2 |
-| vid2 (highway, hood in view, 8 Hz) | 23 | 3.0 s | 43% | 15.7 (hood hides close cars' wheels) |
+| vid2 (highway, hood in view, 8 Hz) | 27 | 2.5 s | 37% | 5.1 (hood hides close cars' wheels) |
 | vid3 (suburban, 7.5 Hz) | 22 | 5.5 s | 82% | 1.9 |
 
 ## Known limitations
@@ -204,13 +248,14 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error:
   −13% on KITTI, −55% on Cityscapes) and the assumed mean car height of 1.55 m. The on-screen ±σ
   covers box noise only, not calibration or road shape, so it is too narrow (36% of KITTI vehicles
-  within 1σ under the oracle). The calibrated intervals are not on screen yet, and they too assume
-  a known FOV.
+  within 1σ under the oracle). The calibrated intervals replace it on screen, but only when the
+  FOV is given: with it guessed they cover 64%.
 - **Ego hood** is not masked. Segmentation labels it road, and on vid2 it hides the bottom of
   close cars, so their range is wrong; the range filter only limits how far one bad frame moves it.
-- **Risk score** is a hand-tuned rule over range and object count and has not been validated.
-  It is slated for replacement by calibrated TTC-based risk. (A scene-type label and a
-  "lane status" computed from the road mask's centroid were removed for the same reason.)
+- **Collision warning** thresholds (2.5 s, 4 s) are a design choice, and TTC has not been checked
+  against ground truth. Requiring the box-growth TTC to agree makes warnings on small, distant
+  boxes later than range rate alone would. (The hand-tuned risk score it replaced, a scene-type
+  label and a "lane status" from the road mask's centroid were removed as unvalidated.)
 - **Tracking** is tuned and checked on three unlabelled clips (fragmentation and filter
   consistency), not scored against tracking ground truth.
 - **Trajectories** use constant velocity in the ego frame, with no ego-motion compensation.

@@ -52,13 +52,14 @@ TRAJ_COLORS = [
 ]
 
 # ------------------------------------------------------------------
-# Risk score thresholds and their display colors
+# Forward-collision warning levels (inference/fcw.py) and their colors
 # ------------------------------------------------------------------
-RISK_LOW_COLOR    = ( 50, 220,  50)   # green
-RISK_MED_COLOR    = (255, 165,   0)   # orange
-RISK_HIGH_COLOR   = (255,  50,  50)   # red
-RISK_LOW_THRESH   = 35
-RISK_HIGH_THRESH  = 70
+FCW_COLORS = {
+    'clear':   ( 50, 220,  50),   # green
+    'caution': (255, 165,   0),   # orange
+    'warning': (255,  50,  50),   # red
+}
+RANGE_LABEL_COLOR = (225, 225, 225)  # ranges of objects the warning is not about
 
 # BEV background (dark blue-gray)
 BEV_BG_COLOR = (15, 18, 28)

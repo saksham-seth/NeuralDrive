@@ -1,44 +1,37 @@
 """
-Tests for the engine's text summary and in-path rule (inference/engine.py).
+Tests for the engine's text summary (inference/engine.py).
 These import the engine module but load no model weights.
 """
-import pytest
-
-from inference.engine import _compute_risk, _get_scene_summary, _in_path
+from inference.engine import _get_scene_summary
+from inference.fcw import ForwardCollisionWarning
 from models.geometry import box_edge_sigma_px
-from visualization.colors import RISK_HIGH_THRESH, RISK_LOW_THRESH
 
 
-def _car(x, z, ttc=None, valid=True):
-    return {'class_name': 'car', 'world_x': x, 'world_z': z, 'range_valid': valid, 'ttc_s': ttc}
+def _car(x, z, ttc=None, valid=True, tid=1, interval=None):
+    return {'track_id': tid, 'class_name': 'car', 'world_x': x, 'world_z': z, 'range_valid': valid,
+            'ttc_s': ttc, 'ttc_scale_s': ttc, 'range_interval_m': interval}
 
 
-def test_in_path_needs_ego_lane_and_valid_range():
-    assert _in_path(_car(0.5, 20))
-    assert not _in_path(_car(3.0, 20))           # next lane / parked at the kerb
-    assert not _in_path(_car(0.0, 20, valid=False))
+def _summary(dets):
+    return _get_scene_summary(dets, None, ForwardCollisionWarning().update(dets, 0.0))
 
 
 def test_parked_car_is_not_called_danger():
     """Regression: a kerbside car at 6 m read '[DANGER]' next to 'LOW RISK'."""
-    dets = [_car(3.2, 6.0)]
-    text = _get_scene_summary(dets, None, _compute_risk(None, dets))
+    text = _summary([_car(3.2, 6.0)])
     assert 'DANGER' not in text
-    assert 'nothing in the ego lane' in text
+    assert 'nothing in the ego lane' in text and text.endswith('CLEAR')
 
 
-def test_summary_reports_lead_vehicle_and_ttc():
-    dets = [_car(3.2, 6.0), _car(0.4, 18.0, ttc=3.6), _car(-0.2, 40.0)]
-    text = _get_scene_summary(dets, None, 10.0)
-    assert 'car ahead at 18 m, TTC 3.6 s' in text
+def test_summary_reports_the_warning_object_and_level():
+    dets = [_car(3.2, 6.0, tid=1), _car(0.4, 18.0, ttc=3.6, tid=2), _car(-0.2, 40.0, tid=3)]
+    text = _summary(dets)
+    assert 'car ahead at 18 m, TTC 3.6 s' in text and text.endswith('CAUTION')
 
 
-@pytest.mark.parametrize('score, word', [
-    (RISK_LOW_THRESH - 1, 'LOW RISK'), (RISK_LOW_THRESH, 'CAUTION'),
-    (RISK_HIGH_THRESH - 1, 'CAUTION'), (RISK_HIGH_THRESH, 'HIGH RISK'),
-])
-def test_risk_word_uses_badge_thresholds(score, word):
-    assert _get_scene_summary([], None, score).endswith(word)
+def test_summary_shows_the_interval_when_there_is_one():
+    text = _summary([_car(0.0, 12.0, ttc=2.0, interval=(10.4, 13.9))])
+    assert 'car ahead at 12 m (10-14), TTC 2.0 s' in text and text.endswith('WARNING')
 
 
 def test_box_edge_error_grows_with_box_height():

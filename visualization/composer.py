@@ -59,7 +59,7 @@ def make_combined_frame(result):
         seg_map        = result['seg'],
         detections     = result['detections'],
         uncertainty_map= result['uncertainty'],
-        risk_score     = result['risk_score'],
+        fcw            = result['fcw'],
     )
     cam = _fit_panel(cam)
     _add_panel_label(cam, "SCENE  ·  SEG  ·  DETECTION")

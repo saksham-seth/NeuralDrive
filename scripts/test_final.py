@@ -33,7 +33,7 @@ def run():
     print(f"bev_rgb      : {r1['bev_rgb'].shape}   (coloured BEV image)")
     print(f"trajectories : {len(r1['trajectories'])} tracks")
     print(f"uncertainty  : {r1['uncertainty'].shape if r1['uncertainty'] is not None else 'None'}")
-    print(f"risk_score   : {r1['risk_score']:.1f}")
+    print(f"fcw          : {r1['fcw']['level']}")
     print(f"frame_idx    : {r1['frame_idx']}")
 
     # Verify types and ranges
@@ -41,7 +41,7 @@ def run():
     assert r1['seg'].shape   == (256, 512),      f"Wrong seg shape: {r1['seg'].shape}"
     assert r1['depth'].shape == (256, 512),      f"Wrong depth shape: {r1['depth'].shape}"
     assert r1['bev_grid'].shape == (400, 320),   f"Wrong bev shape: {r1['bev_grid'].shape}"
-    assert 0 <= r1['risk_score'] <= 100,          f"Risk score out of range: {r1['risk_score']}"
+    assert r1['fcw']['level'] in ('clear', 'caution', 'warning'), f"Bad FCW level: {r1['fcw']}"
 
     depth_min, depth_max = r1['depth'].min(), r1['depth'].max()
     assert 0.0 <= depth_min and depth_max <= 1.0, \
@@ -53,7 +53,7 @@ def run():
         r = engine.process_frame(synthetic_frame)
         unc_status = "computed" if (i % engine._uncertainty_every == 0) else "cached"
         print(f"  Frame {i:2d}: {len(r['detections'])} detections  "
-              f"uncertainty={unc_status}  risk={r['risk_score']:.1f}")
+              f"uncertainty={unc_status}  fcw={r['fcw']['level']}")
 
     # Frame 0 should have uncertainty (0 % 5 == 0)
     # Frame 5 should have uncertainty (5 % 5 == 0)

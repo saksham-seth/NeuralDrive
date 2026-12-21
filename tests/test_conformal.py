@@ -58,3 +58,23 @@ def test_interval_is_symmetric_in_log_range_and_grows_with_range():
     lo, hi = conformal.interval(np.array([10.0, 40.0]), z0=15.0, q=0.1)
     assert np.allclose(np.log(hi / 10.0)[0], -np.log(lo / 10.0)[0])
     assert (hi[1] - lo[1]) / 40.0 > (hi[0] - lo[0]) / 10.0
+
+
+def test_worst_group_keeps_each_cameras_coverage():
+    """Two cameras, one with twice the error: a pooled quantile under-covers
+    the harder one; the worst-group rule covers both at nominal."""
+    rng = np.random.default_rng(1)
+
+    def camera(n, s):
+        z = rng.uniform(3.0, 60.0, n)
+        return z * np.exp(rng.normal(0.0, s * conformal.shape(z, 15.0))), z
+
+    easy, hard = camera(4000, 0.04), camera(4000, 0.08)
+    fit = conformal.calibrate_worst_group({'easy': easy, 'hard': hard}, levels=(0.9,))
+    pooled = conformal.calibrate(np.concatenate([easy[0], hard[0]]), np.concatenate([easy[1], hard[1]]),
+                                 levels=(0.9,), z0=fit['z0_m'])
+    assert fit['q']['0.9'] == max(q['0.9'] for q in fit['q_by_group'].values())
+    test_hard = camera(4000, 0.08)
+    cov = lambda q: conformal.coverage(*test_hard, fit['z0_m'], q)['all']['coverage']
+    assert cov(pooled['q']['0.9']) < 0.86
+    assert cov(fit['q']['0.9']) == pytest.approx(0.9, abs=0.015)

@@ -11,14 +11,15 @@ from models.neuraldrive          import NeuralDrive
 from models.depth_module         import DepthModule
 from models.bev.clean_bev        import CleanBEVRenderer
 from models.geometry             import (compute_crop, CameraModel, HorizonEstimator,
-                                        MAX_RANGE_M, box_edge_sigma_px, contact_offset_m)
+                                        box_edge_sigma_px, contact_offset_m)
 from models.detector             import Detector, DEFAULT_DETECTOR, is_ego_vehicle
 from models.prediction.tracker   import Tracker
 from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
-from visualization.colors        import RISK_LOW_THRESH, RISK_HIGH_THRESH
+from inference.fcw               import ForwardCollisionWarning, scale_ttc
+from models.intervals            import range_interval
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -129,65 +130,24 @@ def _decode_fcos(cls_outs, reg_outs, ctr_outs,
     return detections
 
 
-def _compute_risk(uncertainty, detections):
+PRIOR_HFOV_DEG = 90.0   # range scale when the video's FOV is not given
+
+
+def _fmt_range(d):
+    lo_hi = d.get('range_interval_m')
+    return (f"{d['world_z']:.0f} m ({lo_hi[0]:.0f}-{lo_hi[1]:.0f})" if lo_hi
+            else f"{d['world_z']:.0f} m")
+
+
+def _get_scene_summary(detections, seg_map, fcw):
     """
-    HEURISTIC risk score: 0-100. Hand-tuned, not calibrated against any data;
-    to be replaced by P(TTC < tau) in Phase 3 (docs/ROADMAP.md).
+    One-line description of the frame: object counts, the object the
+    forward-collision warning is about (range, interval if the FOV is known,
+    TTC when it is closing), and the warning level.
 
-    The engine passes uncertainty=None: the old uncertainty term thresholded
-    the mean of a per-frame min-max-normalised map, which has no fixed scale.
-
-    Design targets (not measured):
-    - Empty highway, no close vehicles: 0-8%
-    - Normal city driving with visible cars: 10-25%
-    - Vehicle within 15m: 30-55%
-    - Vehicle within 8m (emergency braking territory): 60%+
-
-    The key fix from before: only count uncertainty ABOVE a trained-model
-    baseline of 0.28. Well-trained scenes naturally have ~0.22-0.26 mean
-    uncertainty, so we don't penalize for that.
-    """
-    score = 0.0
-
-    if uncertainty is not None:
-        H, W   = uncertainty.shape
-        center = uncertainty[H // 3:, W // 4 : 3 * W // 4]
-        above  = max(0.0, float(center.mean()) - 0.28)
-        score += above * 65.0
-
-    close = [d for d in detections
-             if 2.0 < d.get('world_z', 999) < 28.0
-             and abs(d.get('world_x', 999)) < 6.0]
-    score += min(30.0, len(close) * 10.0)
-
-    valid_z = [d['world_z'] for d in detections if 2.0 < d.get('world_z', 999) < 50]
-    if valid_z:
-        min_z = min(valid_z)
-        if min_z < 12.0:
-            score += (12.0 - min_z) * 3.0
-
-    return min(100.0, max(0.0, score))
-
-
-IN_PATH_HALF_WIDTH_M = 1.8   # half of a 3.6 m lane: the object's centre is in the ego lane
-
-
-def _in_path(det):
-    """True if the object sits in the ego lane and has a valid ground-plane range."""
-    return (bool(det.get('range_valid', False))
-            and abs(det.get('world_x', math.inf)) < IN_PATH_HALF_WIDTH_M
-            and det.get('world_z', math.inf) < MAX_RANGE_M)
-
-
-def _get_scene_summary(detections, seg_map, risk_score):
-    """
-    One-line description of the frame: object counts, the lead object in the
-    ego lane (range, and TTC when it is closing), and the risk tier.
-
-    The tier comes only from risk_score, with the same cut-offs as the on-screen
-    badge, so the text can never disagree with the badge. (It used to label the
-    nearest object anywhere, e.g. a parked car at the kerb, as "DANGER" while
-    the score said "LOW RISK".)
+    Everything comes from the same fcw dict as the on-screen badge, so the text
+    can never disagree with it. (The old text labelled the nearest object
+    anywhere, e.g. a parked car at the kerb, as "DANGER".)
     """
     vehicles = sum(1 for d in detections
                    if d.get('class_name') in ('car', 'truck', 'bus', 'motorcycle'))
@@ -202,29 +162,31 @@ def _get_scene_summary(detections, seg_map, risk_score):
         if people:
             parts.append(f"{people} pedestrian{'s' if people > 1 else ''}")
 
-    ahead = [d for d in detections if _in_path(d)]
-    if ahead:
-        lead = min(ahead, key=lambda d: d['world_z'])
-        text = f"{lead.get('class_name', 'object')} ahead at {lead['world_z']:.0f} m"
-        if lead.get('ttc_s') is not None:
-            text += f", TTC {lead['ttc_s']:.1f} s"
+    if fcw.get('range_m') is not None:
+        text = (f"{fcw.get('class_name') or 'object'} ahead at "
+                + _fmt_range({'world_z': fcw['range_m'], 'range_interval_m': fcw.get('range_interval_m')}))
+        if fcw.get('ttc_s') is not None:
+            text += f", TTC {fcw['ttc_s']:.1f} s"
         parts.append(text)
     elif detections:
         parts.append("nothing in the ego lane")
 
-    risk_str = ("LOW RISK" if risk_score < RISK_LOW_THRESH
-                else "CAUTION" if risk_score < RISK_HIGH_THRESH else "HIGH RISK")
-    return "  ·  ".join(parts) + f"  ·  {risk_str}"
+    return "  ·  ".join(parts) + f"  ·  {fcw['level'].upper()}"
 
 
 class DriveEngine:
 
-    def __init__(self, checkpoint_path=None, device=None, hfov_deg=90.0, cam_height_m=1.35,
+    def __init__(self, checkpoint_path=None, device=None, hfov_deg=None, cam_height_m=1.35,
                  mc_dropout=False, detector='dfine', fit_cam_height=True,
                  contact_offset=True):
         """
-        hfov_deg     : horizontal field of view of the source video (uncalibrated
-                       prior; ~50-65 deg for phones/Cityscapes, 90-120 for dashcams)
+        hfov_deg     : horizontal field of view of the source video, if known
+                       (~50-65 deg for phones/Cityscapes, 90-120 for dashcams).
+                       None = unknown: ranges use a 90 deg prior (a constant
+                       scale error) and no range intervals are given, since
+                       they are calibrated for a known FOV. TTC and the
+                       collision warning do not depend on it. set_hfov()
+                       changes it between videos.
         cam_height_m : camera height above the road (car dashcam ~1.2-1.5 m); a
                        prior only, unless fit_cam_height=False
         fit_cam_height: estimate the camera height online together with the
@@ -244,7 +206,7 @@ class DriveEngine:
         checkpoint_path is only needed for detector='fcos' or mc_dropout=True.
         """
         self.mc_dropout   = mc_dropout
-        self.hfov_deg     = hfov_deg
+        self.set_hfov(hfov_deg)
         self.cam_height_m = cam_height_m
         self.fit_cam_height = fit_cam_height
         self.contact_offset = contact_offset
@@ -282,6 +244,7 @@ class DriveEngine:
         self.tracker = Tracker(new_track_thresh=0.5)   # ByteTrack-style + Kalman, see tracker.py
         self.traj    = TrajectoryPredictor(n_hypotheses=5, n_future_steps=12, dt=0.5)
         self.bev_renderer = CleanBEVRenderer()
+        self.fcw     = ForwardCollisionWarning()
         self.mc      = MCDropout(self.model, T=10) if mc_dropout else None
         self.segformer = SegFormerModule(device)
 
@@ -298,6 +261,12 @@ class DriveEngine:
         self.horizon  = None
         self.frame_dt = 1.0 / 30.0   # seconds between *processed* frames
 
+    def set_hfov(self, hfov_deg):
+        """The next video's horizontal FOV in degrees, or None if unknown. Call
+        before reset(); the camera is built from the video's first frame."""
+        self.fov_known = hfov_deg is not None
+        self.hfov_deg  = float(hfov_deg) if self.fov_known else PRIOR_HFOV_DEG
+
     def reset(self, frame_dt=None):
         """Clear all per-video state. frame_dt = stride / source_fps."""
         if frame_dt is not None:
@@ -310,6 +279,7 @@ class DriveEngine:
         self.camera            = None
         self.horizon           = None
         self.bev_renderer.reset()
+        self.fcw.reset()
 
     @torch.no_grad()
     def process_frame(self, rgb_frame):
@@ -393,6 +363,13 @@ class DriveEngine:
             # TTC only when closing is fast and clearly above the noise
             det['ttc_s'] = (det['world_z'] / closing
                             if sv is not None and closing > max(0.5, sv) else None)
+            # the same TTC from the box's expansion (no geometry), for the warning
+            det['ttc_scale_s'] = scale_ttc(det)
+            # 90% range interval, calibrated for a known FOV (models/intervals.py)
+            det['range_interval_m'] = (range_interval(det['world_z'], det['class_name'])
+                                       if self.fov_known and det.get('range_valid') else None)
+
+        fcw = self.fcw.update(tracked, t_s=self.frame_idx * self.frame_dt)
 
         trajectories = self.traj.predict_all_tracks(tracked, self.tracker,
                                                     frame_dt=self.frame_dt)
@@ -411,9 +388,7 @@ class DriveEngine:
             uncertainty = (-(p * p.log()).sum(0) / math.log(p.shape[0])).numpy().astype(np.float32)
             uncertainty_source = 'segformer_entropy'
 
-        risk  = _compute_risk(None, tracked)
-
-        summary = _get_scene_summary(tracked, seg_map, risk)
+        summary = _get_scene_summary(tracked, seg_map, fcw)
 
         self.frame_idx += 1
 
@@ -431,7 +406,8 @@ class DriveEngine:
             'trajectories':  trajectories,
             'uncertainty':   uncertainty,
             'uncertainty_source': uncertainty_source,
-            'risk_score':    risk,
+            'fcw':           fcw,
+            'fov_known':     self.fov_known,
             'scene_summary': summary,
             'frame_idx':     self.frame_idx - 1,
             'horizon_v':     self.camera.horizon_v,

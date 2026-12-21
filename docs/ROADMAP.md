@@ -102,8 +102,8 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
 - Heuristics with no ground truth: risk score, lane drift (road-centroid
   offset fires on curves, turns and parked-car-lined streets), scene type
   ("LOW LIGHT" = sky < 4%, which also fires under trees and in tunnels).
-  *Lane drift and scene type were removed in Phase 0; the risk score remains
-  until Phase 3.*
+  *Lane drift and scene type were removed in Phase 0; the risk score was
+  replaced by a TTC-based forward-collision warning in Phase 3.*
 - The output video cross-fades pixels between processed frames, which ghosts
   boxes and text. Interpolating the *annotations* and rendering every frame
   would be cleaner.
@@ -355,7 +355,8 @@ That's about 2-3 months part-time. Applications are due around December 2027.
   guess).
 - Focal length is the error left after self-calibration (-13% on KITTI).
   Options: a FOV field in the demo, or an estimate from vanishing points.
-- Optional: scale-change TTC (`dt / (s - 1)`), which needs no calibration.
+- ~~Optional: scale-change TTC (`dt / (s - 1)`), which needs no calibration.~~
+  Done in Phase 3, as a check on the range-rate TTC.
 
 **Phase 3: collision warnings with honest uncertainty (2 weeks)**
 
@@ -374,17 +375,45 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Cityscapes 3D (a new camera, country and detector boxes): 82% at 90%,
 >   79-83% in every range bin (52% under 10 m before the contact offset).
 > - With the FOV guessed, 90% intervals cover 64%: intervals need a known FOV.
-> - Next: recalibrate with a Cityscapes part (detected boxes) so the
->   intervals are not KITTI-only; then the FCW display.
-- Replace the hand-tuned risk score and the scene-summary text with a
-  **forward-collision warning**: TTC per in-path track, warn below a threshold
-  (e.g. 2.5 s), shown as "TTC 2.1 s (1.6-2.8)".
-- Intervals: start from the existing σ model (`Z²σ_v/(f·h)`), then calibrate
-  with **split conformal prediction** on KITTI and report coverage on held-out
-  sequences. It's small and self-contained, and it's the one line that links
-  this project to the uncertainty theme of the MS lesion work.
+>
+> Two cameras (2026-12-21). Vehicles are now calibrated on KITTI (GT boxes)
+> plus Cityscapes 3D train (D-FINE boxes, end to end), one quantile per
+> camera, the larger shipped (`conformal.calibrate_worst_group`), so each
+> calibration camera keeps its guarantee. Cityscapes sets the width (q 0.171
+> vs KITTI's 0.127). 90% intervals: 90.9% on the three Cityscapes val cities
+> (frankfurt 89.8%, lindau 79.2%, munster 94.3%), 95.9% on held-out KITTI
+> drives. 8.2-12.2 m at 10 m, 15.5-25.8 m at 20 m. Shown on screen only when
+> the FOV is given (Gradio field, `DriveEngine(hfov_deg=...)`).
+>
+> Forward-collision warning (2026-12-21, `inference/fcw.py`), replacing the
+> risk score in the engine, overlay, scene text and platform (migration 003:
+> `fcw_level` + `lead_ttc_s`, event `FCW_WARNING`).
+> - The object: the in-path track (centre within 1.8 m) with the shortest
+>   TTC. Levels: warning <= 2.5 s, caution <= 4 s, held 1 s. Design choices.
+> - TTC from two cues that must agree: range rate (range KF) and box
+>   expansion (a 1D KF on K/h, linear in time at constant closing; a CV
+>   filter on h lags +25% at 3 s). The later of the two is used; expansion
+>   must be > 2 sigma. TTC needs no FOV.
+> - Range rate alone warned in 36/45/25% of the frames of vid1/2/3: vid1 on
+>   ~5 px boxes 20-60 m out whose range swings between frames; vid2 on a
+>   real approach that range rate read as TTC 1.5 s and box growth as 2.5 s,
+>   plus the coasting-track bug below; vid3 on a parked car cut by the image
+>   edge. Now:
+>   vid1 never; vid2 caution then a 1 s warning at TTC 2.5 s while closing
+>   at ~13 m/s on a slower car (75 m -> 20 m, box height 6 -> 17 px); vid3 a
+>   2 s caution approaching cars queued at the end of a street. Judged by
+>   eye; no ground truth.
+> - A box cut by the image side is never in path unless it covers the
+>   centre: vid3's parked car "entered" the lane as the edge cut its box.
+> - Found on the way: a lost track coasting past the camera (z < 0) had its
+>   lateral state multiplied by up to ~700 per horizon update
+>   (`apply_camera_change` divided by max(z, 1e-3)) and came back at x = 0,
+>   in the ego lane. Such tracks are now dropped. vid2 mean NIS 9.5 -> 5.1.
+> - Left: TTC against ground truth. KITTI tracking labels (3D boxes with
+>   track IDs per frame) give relative velocities; running the geometry and
+>   tracker on their 2D boxes needs no images, as for the distance numbers.
 - Ego-motion is out of scope. Velocities stay relative to the ego car, which
-  is what TTC needs anyway; say so in the README.
+  is what TTC needs anyway (said in the README).
 
 **Phase 4: polish and presentation (1-2 weeks)**
 - Move the weights and clips to the Hugging Face Hub (shrinks the git repo;
@@ -421,3 +450,6 @@ NVIDIA non-commercial.
 4. ~~Tracker (Phase 1).~~ Done.
 5. **Hood mask** (Phase 1): mask the ego hood in segmentation, and treat a
    box whose bottom touches the hood as cut off (range is an upper bound).
+6. **TTC ground truth** (Phase 3): KITTI tracking labels + calibration
+   (small; registration-gated, so downloaded by hand) -> TTC error by range
+   and TTC bin, and the warning's hit/false-alarm rate at 2.5 s.

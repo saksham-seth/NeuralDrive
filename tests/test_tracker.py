@@ -77,6 +77,24 @@ def test_velocity_is_metres_per_second_without_lag():
     assert tr.get_velocity(out[0]['track_id']) == out[0]['velocity']
 
 
+def test_box_expansion_gives_the_same_ttc_as_the_range():
+    """A car closing at 8 m/s from 40 m: its box grows as 1/Z, so h/(dh/dt)
+    is Z/closing, and the expansion TTC matches the range-rate TTC."""
+    dt, v, f, H = 0.15, 8.0, 256.0, 1.5
+    tr = Tracker(frame_dt=dt)
+    for i in range(14):
+        z = 40.0 - v * dt * i
+        h = f * H / z
+        out = tr.update([_det([256 - h, 128 - h / 2, 256 + h, 128 + h / 2], z=z, sigma_z=0.2)])
+    rate, sigma = out[0]['expansion_rate'], out[0]['expansion_sigma']
+    assert 1.0 / rate == pytest.approx(z / v, rel=0.05)
+    assert rate > 2 * sigma
+    still = Tracker(frame_dt=dt)
+    for i in range(14):
+        out = still.update([_det([200, 100, 260, 130], z=30.0)])
+    assert abs(out[0]['expansion_rate']) < 2 * out[0]['expansion_sigma']
+
+
 def test_velocity_withheld_until_three_range_updates():
     tr = Tracker(frame_dt=0.2)
     v = [tr.update([_det([100, 50, 200, 150], z=30.0 - i)])[0] for i in range(3)]
@@ -103,6 +121,22 @@ def test_invalid_range_is_not_a_measurement():
     tr.update([_det([100, 50, 200, 150], z=20.0)])
     out = tr.update([_det([101, 50, 201, 150], z=999.0, valid=False)])
     assert out[0]['world_z'] == pytest.approx(20.0, abs=0.5)
+
+
+def test_lost_track_that_coasts_past_the_camera_is_dropped():
+    """Regression (vid2): a lost track closing fast coasted to a negative
+    range, and every horizon update then scaled its lateral state by
+    z_new / 1e-3, until it read x = 0.0 (in the ego lane) when re-found."""
+    tr = Tracker(frame_dt=0.125)
+    for i in range(8):                                  # 20 m -> 6 m at 14 m/s, a car
+        tr.update([dict(_det([80, 46, 106, 53], z=20.0 - 1.75 * i, x=-8.0, sigma_z=0.3),
+                        range_offset_m=0.69)])
+    assert len(tr.tracks) == 1
+    for k in range(6):                                  # lost; the horizon drifts
+        tr.update([])
+        tr.apply_camera_change(256.0, 1.35, 35.70 + 0.01 * k, 1.35, 35.71 + 0.01 * k)
+        assert all(abs(t.range_kf.x[0]) < 50 for t in tr.tracks)
+    assert tr.tracks == []                              # passed the camera: gone
 
 
 def test_calibration_change_is_not_read_as_motion():

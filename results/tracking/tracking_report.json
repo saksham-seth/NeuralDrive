@@ -17,17 +17,17 @@
   "vid2.mp4": {
     "frames": 80,
     "frame_dt_s": 0.125125,
-    "ids": 23,
-    "mean_track_s": 2.970358695652173,
-    "share_tracks_ge_2s": 0.43478260869565216,
-    "shown_per_confident": 1.1666666666666667,
-    "median_dv_per_frame": 0.42625658731439664,
-    "nis_mean": 9.477111247212637,
-    "nis_median": 1.630215942656736,
-    "nis_mean_under_20m": 40.91521247261039,
-    "nis_mean_20m_plus": 3.4889014899940163,
-    "nis_share_over_999": 0.11733333333333333,
-    "range_updates": 375
+    "ids": 27,
+    "mean_track_s": 2.5349398148148143,
+    "share_tracks_ge_2s": 0.37037037037037035,
+    "shown_per_confident": 1.1688034188034189,
+    "median_dv_per_frame": 0.4191161061227209,
+    "nis_mean": 5.139435585160045,
+    "nis_median": 1.6047261900851286,
+    "nis_mean_under_20m": 14.507703498520478,
+    "nis_mean_20m_plus": 3.5342806467338037,
+    "nis_share_over_999": 0.07712765957446809,
+    "range_updates": 376
   },
   "vid3.mp4": {
     "frames": 80,

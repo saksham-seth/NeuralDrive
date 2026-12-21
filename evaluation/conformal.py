@@ -21,7 +21,8 @@ The interval is [Z_hat * exp(-w), Z_hat * exp(+w)]: symmetric in log range.
 
 The finite-sample coverage guarantee needs calibration and test objects to be
 exchangeable; a new camera on a new day is not, so coverage is measured on
-held-out recording days (scripts/calibrate_range_intervals.py).
+held-out drives, days and a held-out dataset (scripts/calibrate_range_intervals.py).
+With several cameras, calibrate_worst_group keeps each camera's guarantee.
 """
 
 import math
@@ -76,6 +77,25 @@ def calibrate(z_hat, z_true, levels=(0.68, 0.9), bins=DEFAULT_BINS, z0=None):
     z0 = fit_shape(z_hat, z_true, level=max(levels), bins=bins) if z0 is None else z0
     s = scores(z_hat, z_true, z0)
     return {'z0_m': z0, 'q': {f'{lv:g}': conformal_quantile(s, lv) for lv in levels}, 'n': int(len(s))}
+
+
+def calibrate_worst_group(groups, levels=(0.68, 0.9), bins=DEFAULT_BINS):
+    """
+    One interval model for several cameras, `groups` = {name: (z_hat, z_true)}.
+    z0 is fitted on the pooled data; q is the conformal quantile of each group
+    on its own, and the model takes the largest, so every group seen in
+    calibration keeps its own coverage guarantee (a pooled quantile would let
+    the easy camera carry the hard one). For a camera not seen, nothing is
+    guaranteed: leave one group out to measure it.
+    """
+    z_all = np.concatenate([np.asarray(z, dtype=float) for z, _ in groups.values()])
+    t_all = np.concatenate([np.asarray(t, dtype=float) for _, t in groups.values()])
+    z0 = fit_shape(z_all, t_all, level=max(levels), bins=bins)
+    per = {name: calibrate(z, t, levels=levels, bins=bins, z0=z0) for name, (z, t) in groups.items()}
+    q = {f'{lv:g}': max(p['q'][f'{lv:g}'] for p in per.values()) for lv in levels}
+    return {'z0_m': z0, 'q': q, 'n': int(len(z_all)),
+            'q_by_group': {name: p['q'] for name, p in per.items()},
+            'n_by_group': {name: p['n'] for name, p in per.items()}}
 
 
 def interval(z_hat, z0, q):

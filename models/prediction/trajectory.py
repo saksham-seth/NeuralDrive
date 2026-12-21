@@ -123,7 +123,7 @@ class TrajectoryPredictor:
         a specific future timestep. Returns the standard deviation of the
         K positions at that step (one number per axis, then take the mean).
 
-        Useful for the risk score: if all 5 hypotheses agree, uncertainty is low.
+        If all 5 hypotheses agree, uncertainty is low.
         If they fan out wildly, uncertainty is high.
         """
         positions = np.array([traj[step] for traj in trajectories])  # [K, 2]

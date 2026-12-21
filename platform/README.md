@@ -6,8 +6,9 @@ batch-processing service, separate from the research code.
 - **FastAPI** (`api/main.py`): upload clips, poll jobs, query videos, events and analytics
 - **Celery + Redis** (`api/worker.py`): runs `DriveEngine` on uploaded clips in the background
 - **Postgres + SQLAlchemy + Alembic** (`api/models/`, `alembic/`): frames, detections, safety events
-- **Event detection** (`api/services/event_detector.py`): `HIGH_RISK`, `CLOSE_FOLLOWING` and
-  `PEDESTRIAN_ALERT` windows from per-frame results. These are rule-based and unvalidated.
+- **Event detection** (`api/services/event_detector.py`): `FCW_WARNING` (frames where the
+  engine's forward-collision warning is on, with the shortest TTC), plus `CLOSE_FOLLOWING` and
+  `PEDESTRIAN_ALERT` windows from per-frame results. The last two are rule-based and unvalidated.
 
 The Gradio demo's History and Analytics tabs reuse the same models through a SQLite
 database (`api/demo_db.py`, `api/demo_storage.py`).

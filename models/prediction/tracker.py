@@ -30,6 +30,7 @@ import math
 import numpy as np
 
 from models.detector import CLASS_GROUP as _CLASS_GROUP
+from models.geometry import MIN_RANGE_M, box_edge_sigma_px
 
 
 def iou_matrix(a, b):
@@ -185,10 +186,48 @@ class RangeKF(_ConstantVelocityKF):
         return self._update(xz, np.diag(np.square(sigma_xz)), gate=self.GATE)
 
 
+class ScaleKF(_ConstantVelocityKF):
+    """
+    The range implied by the box height, Z_h = K / h, and its rate (1D, CV).
+    Box height goes as 1/range, so Z_h is the true range times an unknown
+    constant (K over focal length x object height): Z_h / -dZ_h/dt is the
+    time to collision with no horizon, camera height or FOV in it. Filtering
+    Z_h, not h, matters: at a constant closing speed Z_h falls linearly but h
+    grows faster and faster, and a constant-velocity filter on h lags (TTC
+    +25% at 3 s on a synthetic approach). K = 256 px x 1.5 m, the 90 deg
+    prior's focal length and a car's height, so the acceleration noise is in
+    roughly true metres.
+    """
+    K = 256.0 * 1.5
+    GATE = 10.8          # chi-square, 1 dof, 99.9%
+
+    def __init__(self, box, init_speed_std=10.0, accel_std=3.0):
+        z, sz = self.measure(box)
+        super().__init__([z], [sz], [init_speed_std])
+        self.accel_std = accel_std
+        self.n_updates = 1
+
+    @classmethod
+    def measure(cls, box):
+        h = max(box[3] - box[1], 1.0)
+        sigma_h = math.sqrt(2.0) * box_edge_sigma_px(box)      # two edges
+        return cls.K / h, cls.K / h * sigma_h / h
+
+    def predict(self, dt):
+        q = self.accel_std ** 2
+        self._predict(dt, np.array([[dt ** 4 / 4, dt ** 3 / 2], [dt ** 3 / 2, dt ** 2]]) * q)
+
+    def update(self, box):
+        z, sz = self.measure(box)
+        self.n_updates += 1
+        return self._update([z], np.array([[sz ** 2]]), gate=self.GATE)
+
+
 class Track:
     def __init__(self, det, frame_idx, range_noise_scale, accel_std, nis_log):
         self.track_id = None               # assigned when confirmed
         self.kf = ImageKF(det['box'])
+        self.scale_kf = ScaleKF(det['box'], accel_std=accel_std)
         self.class_votes = {}
         self.score = det.get('confidence', 1.0)
         self.hits = 1
@@ -240,11 +279,13 @@ class Track:
 
     def predict(self, frame_dt):
         self.kf.predict(1.0)
+        self.scale_kf.predict(frame_dt)
         if self.range_kf is not None:
             self.range_kf.predict(frame_dt)
 
     def update(self, det, frame_idx):
         self.kf.update(det['box'])
+        self.scale_kf.update(det['box'])
         self._vote(det)
         self._update_range(det)
         self.score = det.get('confidence', 1.0)
@@ -348,8 +389,12 @@ class Tracker:
                 t.track_id = self._new_id()
             self.tracks.append(t)
 
+        # A lost track whose range state has coasted past the camera has
+        # nothing left to re-find (and its state would be re-matched as garbage)
         self.tracks = [t for t in self.tracks if id(t) not in dead
-                       and self.frame_idx - t.last_seen <= self.max_lost_frames]
+                       and self.frame_idx - t.last_seen <= self.max_lost_frames
+                       and not (t.last_seen < self.frame_idx and t.range_kf is not None
+                                and t.range_kf.x[1] < MIN_RANGE_M)]
 
         out = []
         for t in self.tracks:
@@ -379,6 +424,13 @@ class Tracker:
                 d['velocity_sigma'] = float(math.sqrt(t.range_kf.P[3, 3]))
             t.history.append((float(x), float(z)))
             t.history = t.history[-30:]
+        # Box expansion rate (1/s) = 1/TTC from the box height alone (ScaleKF):
+        # a second TTC with no geometry in it; inference/fcw.py checks the two agree.
+        d['expansion_rate'] = d['expansion_sigma'] = None
+        if t.scale_kf.n_updates >= 3:
+            zh, vh = (float(v) for v in t.scale_kf.x)
+            d['expansion_rate'] = -vh / zh
+            d['expansion_sigma'] = math.sqrt(float(t.scale_kf.P[1, 1])) / zh
         return d
 
     def apply_camera_change(self, f_px, height_old, horizon_old, height_new, horizon_new):
@@ -401,14 +453,16 @@ class Tracker:
             if kf is None:
                 continue
             x, z, vx, vz = kf.x
+            if z < MIN_RANGE_M:            # coasted past the camera: no ground range to map
+                continue
             d = t.range_offset_m
-            g = max(z + d, 1e-3)
+            g = z + d
             denom = height_old / g - dv
             if denom <= 1e-6:              # would now sit above the horizon: leave it
                 continue
             sg = (height_new / denom) / g  # G' / G
             z_new = g * sg - d
-            s = z_new / max(z, 1e-3)       # dX'/dX
+            s = z_new / z                  # dX'/dX
             jz = (height_old / height_new) * sg * sg   # dZ'/dZ
             J = np.diag([s, jz, s, jz])
             kf.x = np.array([x * s, z_new, vx * s, vz * jz])

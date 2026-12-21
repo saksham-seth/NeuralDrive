@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (126 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (142 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -129,8 +129,12 @@ architecture changes. The audit, research survey and plan live in
    R from range/lateral sigma; outliers past chi2 13.8 down-weighted) gives
    `velocity` and `velocity_sigma` after 3 range updates. When the camera
    height/horizon estimate changes, `apply_camera_change` re-expresses all
-   track states (otherwise it reads as motion). TTC = Z / closing when
-   closing > max(0.5 m/s, velocity_sigma).
+   track states (otherwise it reads as motion); it skips states coasted below
+   MIN_RANGE_M, and lost tracks coasted past the camera are dropped (they
+   used to blow up: x scaled by z_new/1e-3 per update). TTC = Z / closing
+   when closing > max(0.5 m/s, velocity_sigma). A 1D `ScaleKF` per track on
+   K/h (box height; linear in time at constant closing) gives
+   `expansion_rate` (= 1/TTC) and `expansion_sigma`, after 3 updates.
 7. `TrajectoryPredictor.predict_from_state`: constant velocity from each
    track's Kalman state; hypotheses 1..K-1 sample velocity from its
    covariance (seeded per track id, so they don't flicker). 12 steps x 0.5 s.
@@ -138,14 +142,33 @@ architecture changes. The audit, research survey and plan live in
    EMA probabilities (fixed 0-1 scale). `DriveEngine(mc_dropout=True)` restores
    the legacy MC-dropout of the custom seg head (a different model; ablation
    only). `result['uncertainty_source']` says which one is in use.
-9. Heuristics: `_compute_risk` (called with uncertainty=None; range and count
-   rules only) and `_get_scene_summary` (text: counts, the lead object in the
-   ego lane `|x| < 1.8 m` with TTC, and a risk word from the SAME thresholds
-   as the badge, `visualization/colors.RISK_*_THRESH`). The scene-type tag and the
-   "lane status" (road-mask centroid) were REMOVED on 2026-12-21 as unvalidated;
-   don't reintroduce rule-based labels without ground truth to test them on.
-10. `CleanBEVRenderer`: road corridor from seg via the same camera model, EMA
+9. Range intervals (`models/intervals.py`): each tracked object gets
+   `range_interval_m` = the 90% interval from `models/range_intervals.json`
+   (vehicle / pedestrian models; two-wheelers: None), ONLY when the video's
+   FOV is known (`DriveEngine(hfov_deg=...)` or `set_hfov()`; None = unknown,
+   ranges use the 90 deg prior and intervals are off). Applied to the KF range.
+10. Forward-collision warning (`inference/fcw.py`, replaced `_compute_risk` on
+   2026-12-21): the threat = in-path object (`|x| < 1.8 m`, valid range) with
+   the shortest TTC, else the nearest in path. A box cut by the image side
+   (within 2% of the width) is never in path unless it covers the centre
+   column. TTC = the LATER of the range-rate TTC (`ttc_s`) and the
+   box-expansion TTC (`ttc_scale_s`, needs expansion > 2 sigma); None unless
+   both exist. On the clips range rate alone warned in 25-45% of frames (far
+   boxes' range jitter); now vid1 never, vid2 1 s (a real approach on a
+   slower car), vid3 caution only. Level: warning TTC <= 2.5 s,
+   caution <= 4 s (design choice, not fitted; TTC has no ground truth yet),
+   held 1 s of video time. TTC is FOV-free (range and closing speed scale
+   together), so the warning works with an unknown FOV. `result['fcw']` =
+   {level, raw_level, track_id, class_name, range_m, range_interval_m, ttc_s
+   (the agreed one), ttc_range_s, ttc_scale_s}.
+   `_get_scene_summary` builds its text from the same dict as the badge. The
+   scene-type tag, "lane status" and risk score were REMOVED on 2026-12-21 as
+   unvalidated; don't reintroduce rule-based labels without ground truth.
+11. `CleanBEVRenderer`: road corridor from seg via the same camera model, EMA
     0.15; vehicles and trajectories drawn fresh.
+Overlay (`visualization/camera.py`): range labels are neutral; only the
+warning's object is coloured by level and carries its interval; badge
+`fcw_badge_text`; a red frame border while the level is 'warning'.
 
 Video loop (`inference/video.py`): samples `max_frames=80` at
 `stride = total // 80`, calls `engine.reset(frame_dt=stride/fps)` first, and
@@ -159,49 +182,64 @@ writes output with linear cross-fades between processed frames.
 - World frame: ego at origin, **X right, Z forward**, metres. BEV: 480x480,
   0.25 m/px, ego at row 384 (`models/bev/clean_bev.py`).
 - Per-video state lives in the engine (`camera`, `horizon`, EMAs, tracker).
-  `engine.reset(frame_dt=...)` must be called per video; the Gradio app shares
-  one engine across users, so `demo/app.py` runs one request at a time
+  `engine.reset(frame_dt=...)` must be called per video (and `set_hfov()`
+  before it if the FOV changes); the Gradio app shares one engine across
+  users, so `demo/app.py` sets the FOV and runs one request at a time
   (`concurrency_limit=1` on the button plus `_engine_lock`).
 - Detection dict keys: `box, class_id, class_name, confidence, track_id,
   world_x, world_z, range_sigma, lateral_sigma, range_valid, range_offset_m,
-  velocity (m/s, - = closing), velocity_sigma (None until 3 updates), ttc_s`.
+  velocity (m/s, - = closing), velocity_sigma (None until 3 updates), ttc_s,
+  range_interval_m ((lo, hi) or None), expansion_rate, expansion_sigma (1/s,
+  None until 3 updates), ttc_scale_s`. Result keys include `fcw`, `fov_known`.
 
 ## Layout
 
 - `models/`: `detector.py` (D-FINE wrapper, class map, ego filter),
   `backbone.py` (EffNet-B3+FPN+Dropout2d), `heads/` (FPN seg, FCOS),
   `segformer_module.py`, `depth_module.py`, `geometry.py` (camera,
-  ranging, horizon), `bev/clean_bev.py` (renderer; `bev/projection.py` is now
+  ranging, horizon), `intervals.py` (run-time range intervals),
+  `bev/clean_bev.py` (renderer; `bev/projection.py` is now
   unused legacy), `prediction/` (tracker, trajectory).
+- `inference/`: `engine.py` (per-frame pipeline), `fcw.py` (collision
+  warning), `video.py` (frame sampling, smooth output).
 - `training/`, `data/`: Cityscapes seg(+det) training. Checkpoint
   `checkpoints/best_model.pt` = joint seg+det, epoch 40, val mIoU 0.585 @256x512.
 - `visualization/`: camera overlays, depth/uncertainty panels, composer (2x2,
   1280x720; `_fit_panel` keeps the 2:1 aspect and puts the label in a 40 px bar). `visualization/bev_renderer.py` holds a duplicate, unused renderer.
 - `platform/`: NOT a Python package (the name would shadow stdlib `platform`).
   It holds `api/` (FastAPI, Celery worker, ORM models, event detector, plus
-  `demo_db.py`/`demo_storage.py` used by the Gradio History tab), `alembic/` +
+  `demo_db.py`/`demo_storage.py` used by the Gradio History tab; the demo's
+  SQLite file, `DEMO_DB_PATH`, uses create_all, and a file whose tables no
+  longer match the models is moved to `<file>.old-schema` at startup; run the
+  app from the test venv, as `drive` lacks sqlalchemy), `alembic/` +
   `alembic.ini` (paths via `%(here)s`), Dockerfile + compose (build context =
   repo root) and smoke scripts. Import `api` with `platform/` on the path:
   pytest does this via `pythonpath`, `demo/app.py` appends it, and Docker sets
   `PYTHONPATH`. `worker.py` and `demo_storage.py` duplicate the save logic.
-  Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`.
+  Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`; 003
+  replaced `frame_results.risk_score` with `fcw_level` + `lead_ttc_s` and the
+  `HIGH_RISK` event type with `FCW_WARNING` (tested up/down on SQLite).
 - `evaluation/`: `metrics.py` (mIoU, COCO AP), `kitti.py` (label/calib
   parsing, nearest-corner GT, crop mapping, road-plane fit, range-error
   summary, drive mapping), `cityscapes3d.py` (3D-box parsing, projection,
   nearest-corner GT, calibrated camera), `conformal.py` (split conformal range intervals: shape
   sqrt(1 + (Z/z0)^2), quantile, coverage).
-- Phase 3 intervals: `scripts/calibrate_range_intervals.py` -> `results/phase3/`
-  and `models/range_intervals.json` (per group: z0, q at 68/90%). Calibrated
-  on KITTI GT boxes with the TRUE FOV, self-calibrated per drive. At 90%:
-  90.0% over 10-fold held-out drives (23% of drives > 10 points short),
-  74-97% per held-out day, 82% on Cityscapes 3D with D-FINE boxes, 64% with
-  the FOV guessed. Not wired into the engine yet. Keep the
-  box-noise sigma for the Kalman filter: the interval error (road shape,
-  horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (126 tests: `test_geometry`, `test_metrics`,
+- Phase 3 intervals: `scripts/calibrate_range_intervals.py` (~10 min: runs
+  D-FINE on Cityscapes train + val; `--no-cityscapes` for KITTI only) ->
+  `results/phase3/` and `models/range_intervals.json` (per group: z0, q at
+  68/90%), read at run time by `models/intervals.py`. TRUE FOV, self-calibrated
+  per drive / city. Vehicles: KITTI GT boxes + Cityscapes 3D train (D-FINE
+  boxes, contact offset), `conformal.calibrate_worst_group` (pooled z0, the
+  larger per-camera q: Cityscapes' 0.171 vs KITTI's 0.127). At 90%: 90.9% on
+  Cityscapes val cities (79-94% per city), 95.9% on held-out KITTI drives.
+  KITTI-only fit (reported, not shipped): 90.0% held-out drives, 74-97% per
+  held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
+  KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
+  error (road shape, horizon) persists over a track, so it does not belong in R.
+- `tests/` is pytest (142 tests: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
-  `test_engine_helpers`, plus
-  `test_api` and `test_event_detector` for the platform). `scripts/test_*.py`
+  `test_fcw`, `test_engine_helpers`, plus
+  `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`
   are manual smoke scripts.
 - Empty placeholder files: `scripts/{export_onnx,run_inference}.py`.
 
@@ -218,7 +256,7 @@ writes output with linear cross-fades between processed frames.
 - Tracker tuning was done by replaying cached detections (all frames of the
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
   `scripts/tracking_report.py`. vid2's near range breaks the model (the hood
-  hides close cars' wheels: NIS ~40 under 20 m); don't tune noise on it.
+  hides close cars' wheels: NIS ~15 under 20 m); don't tune noise on it.
 - The on-screen range sigma covers box noise only, not calibration or road
   shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
   prior. KITTI headline (GT boxes, per drive): true FOV + self-cal

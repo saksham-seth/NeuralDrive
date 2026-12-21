@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from api.models.video import Video, VideoStatus
 from api.models.frame_result import FrameResult
 from api.models.detection import Detection
@@ -29,8 +29,8 @@ async def get_summary(db: AsyncSession) -> AnalyticsSummary:
     # Round-trip 2: frame-level aggregates (only from complete videos)
     frame_stats = await db.execute(
         select(
-            func.avg(FrameResult.risk_score).label("avg_risk"),
-            func.max(FrameResult.risk_score).label("max_risk"),
+            func.avg(case((FrameResult.fcw_level == "warning", 1.0), else_=0.0)).label("warn_share"),
+            func.min(FrameResult.lead_ttc_s).label("min_ttc"),
         ).join(Video, FrameResult.video_id == Video.id).where(
             Video.status == VideoStatus.COMPLETE
         )
@@ -63,10 +63,10 @@ async def get_summary(db: AsyncSession) -> AnalyticsSummary:
         total_videos         = vs.total or 0,
         complete_videos      = vs.complete or 0,
         total_duration_hours = round((vs.total_duration_s or 0) / 3600, 3),
-        avg_risk_score       = round(fs.avg_risk, 1) if fs.avg_risk else None,
-        max_risk_score       = round(fs.max_risk, 1) if fs.max_risk else None,
+        warning_frame_share  = round(fs.warn_share, 3) if fs.warn_share is not None else None,
+        min_ttc_s            = round(fs.min_ttc, 2) if fs.min_ttc is not None else None,
         events_by_type       = EventBreakdown(
-            HIGH_RISK        = ec.get(EventType.HIGH_RISK, 0),
+            FCW_WARNING      = ec.get(EventType.FCW_WARNING, 0),
             CLOSE_FOLLOWING  = ec.get(EventType.CLOSE_FOLLOWING, 0),
             PEDESTRIAN_ALERT = ec.get(EventType.PEDESTRIAN_ALERT, 0),
         ),
@@ -74,13 +74,14 @@ async def get_summary(db: AsyncSession) -> AnalyticsSummary:
     )
 
 
-async def get_risk_timeline(video_id: int, db: AsyncSession) -> list[dict]:
+async def get_fcw_timeline(video_id: int, db: AsyncSession) -> list[dict]:
     """
-    Per-frame risk score for a single video — used for timeline charts.
+    Per-frame collision-warning level and lead TTC for one video, for charts.
     """
     result = await db.execute(
-        select(FrameResult.timestamp_s, FrameResult.risk_score)
+        select(FrameResult.timestamp_s, FrameResult.fcw_level, FrameResult.lead_ttc_s)
         .where(FrameResult.video_id == video_id)
         .order_by(FrameResult.frame_idx)
     )
-    return [{"t": row.timestamp_s, "risk": row.risk_score} for row in result.all()]
+    return [{"t": row.timestamp_s, "fcw_level": row.fcw_level, "ttc_s": row.lead_ttc_s}
+            for row in result.all()]

@@ -21,7 +21,7 @@ async def list_events(
     Query safety events across all videos with optional filters.
 
     Example requests:
-      GET /events?event_type=HIGH_RISK
+      GET /events?event_type=FCW_WARNING
       GET /events?video_id=3&severity=high
       GET /events?event_type=PEDESTRIAN_ALERT&limit=10
     """

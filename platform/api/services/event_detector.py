@@ -1,10 +1,13 @@
+import math
+
 from api.models.event import EventType, EventSeverity
+from inference.fcw import WARNING_TTC_S
 
 
 # ── Thresholds ────────────────────────────────────────────────────────────────
-HIGH_RISK_THRESHOLD     = 60.0    # risk_score >= this triggers the condition
-HIGH_RISK_MIN_DURATION  = 2.0     # must be sustained for at least this many seconds
-HIGH_RISK_SEVERE        = 80.0    # peak above this = severity HIGH
+# FCW_WARNING: any frame the engine's forward-collision warning is at 'warning'
+# (the engine already holds a warning for 1 s, so no minimum duration here).
+FCW_SEVERE_TTC_S        = 1.5     # shortest TTC at or below this = severity HIGH
 
 CLOSE_FOLLOW_THRESHOLD  = 10.0    # metres — vehicle closer than this
 CLOSE_FOLLOW_MIN_DUR    = 3.0
@@ -32,7 +35,8 @@ def detect_events(frame_results: list[dict]) -> list[dict]:
 
     frame_results: list of dicts, each with:
       - timestamp_s: float
-      - risk_score: float
+      - fcw_level: 'clear' | 'caution' | 'warning'
+      - lead_ttc_s: float | None (TTC of the object the warning is about)
       - detections: list of dicts with world_z, class_name
       - n_pedestrians: int
 
@@ -44,16 +48,25 @@ def detect_events(frame_results: list[dict]) -> list[dict]:
     """
     events = []
 
-    # ── HIGH_RISK ─────────────────────────────────────────────────────────────
+    # ── FCW_WARNING ───────────────────────────────────────────────────────────
+    def warning_ttc(frame: dict) -> float:
+        """TTC while the warning is on (a held frame may have no TTC: count it
+        at the threshold); infinity otherwise."""
+        if frame.get('fcw_level') != 'warning':
+            return math.inf
+        ttc = frame.get('lead_ttc_s')
+        return min(ttc, WARNING_TTC_S) if ttc is not None else WARNING_TTC_S
+
     events.extend(_detect_threshold_events(
         frames        = frame_results,
-        value_fn      = lambda f: f['risk_score'],
-        condition_fn  = lambda v: v >= HIGH_RISK_THRESHOLD,
-        min_duration  = HIGH_RISK_MIN_DURATION,
-        event_type    = EventType.HIGH_RISK,
-        severity_fn   = lambda peak: _severity(peak, (HIGH_RISK_THRESHOLD, HIGH_RISK_SEVERE)),
-        peak_is_max   = True,
-        details_fn    = None,
+        value_fn      = warning_ttc,
+        condition_fn  = math.isfinite,
+        min_duration  = 0.0,
+        event_type    = EventType.FCW_WARNING,
+        severity_fn   = lambda peak: (EventSeverity.HIGH if peak <= FCW_SEVERE_TTC_S
+                                      else EventSeverity.MEDIUM),
+        peak_is_max   = False,   # peak = shortest TTC in the window
+        details_fn    = lambda f, peak: {"min_ttc_s": round(peak, 2)},
     ))
 
     # ── CLOSE_FOLLOWING ───────────────────────────────────────────────────────
@@ -114,8 +127,8 @@ def _detect_threshold_events(
     condition_fn(value_fn(frame)) is True, emit events for windows
     that exceed min_duration.
 
-    peak_is_max=True  → track maximum value (risk_score, pedestrian count)
-    peak_is_max=False → track minimum value (distance — lower is worse)
+    peak_is_max=True  → track maximum value (pedestrian count)
+    peak_is_max=False → track minimum value (distance, TTC — lower is worse)
     """
     events      = []
     in_window   = False

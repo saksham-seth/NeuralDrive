@@ -1,5 +1,5 @@
 """
-Phase 3: calibrated range intervals (split conformal, KITTI).
+Phase 3: calibrated range intervals (split conformal, KITTI + Cityscapes 3D).
 
 Data: the KITTI object training labels and calibration (no images needed),
 ground-truth 2D boxes, ranged with the true focal length and the online
@@ -20,11 +20,20 @@ Also measured: the same intervals with the focal length guessed (the demo's
 90 deg HFOV prior), where a camera-specific scale error is added that the
 intervals were not calibrated for.
 
+Vehicles, second camera: Cityscapes 3D with the pipeline's own D-FINE boxes
+(true focal length, self-calibration per city, contact offset: the
+'detected_truefov' mode of evaluate_cityscapes3d.py). The shipped vehicle
+model is calibrated on KITTI + Cityscapes train with
+conformal.calibrate_worst_group (each camera keeps its own coverage) and
+tested on Cityscapes val, whose three cities are in neither. Leave-one-dataset-out
+runs (KITTI -> Cityscapes, Cityscapes -> KITTI) estimate the coverage on a
+camera never seen. Pedestrians stay KITTI-only (Cityscapes 3D has no people).
+
 Writes results/phase3/range_intervals.{json,md}, and models/range_intervals.json
-(the final fit on all four days, which the pipeline loads).
+(the shipped fit, which the pipeline loads).
 
 Usage:
-  python scripts/calibrate_range_intervals.py --root data/kitti
+  python scripts/calibrate_range_intervals.py --root data/kitti [--no-cityscapes]
 """
 
 import argparse
@@ -38,6 +47,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.dirname(__file__))
 
+import evaluate_cityscapes3d as cs3d
 from evaluate_kitti import GROUPS, evaluate
 from evaluation import conformal
 from evaluation.kitti import list_frames, load_drive_mapping
@@ -102,7 +112,52 @@ def _drive_cv(z_hat, z_true, drive):
     return out
 
 
-def run(root, devkit):
+def _cityscapes(root, split, device):
+    """Vehicles on Cityscapes 3D `split`, ranged end to end as the pipeline does."""
+    _, rec = cs3d.evaluate(cs3d.list_samples(root, split), ['detected_truefov'], device,
+                           return_records=True)
+    r = {k: np.asarray(v) for k, v in rec['detected_truefov'].items()}
+    ok = r['valid'].astype(bool) & (r['pred'] > 0)
+    return r['pred'][ok].astype(float), r['gt'][ok].astype(float), r['city'][ok]
+
+
+def _cover(fit, z_hat, z_true):
+    return {f'{lv:g}': conformal.coverage(z_hat, z_true, fit['z0_m'], fit['q'][f'{lv:g}']) for lv in LEVELS}
+
+
+def two_cameras(kitti, cs_train, cs_val, kitti_drive):
+    """Vehicle intervals over KITTI (GT boxes) and Cityscapes (D-FINE boxes)."""
+    fit_k = conformal.calibrate(*kitti, levels=LEVELS)
+    fit_c = conformal.calibrate(*cs_train[:2], levels=LEVELS)
+    both = conformal.calibrate_worst_group({'kitti': kitti, 'cityscapes_train': cs_train[:2]}, levels=LEVELS)
+    zv, tv, city = cs_val
+    out = {'n': {'kitti': int(len(kitti[0])), 'cityscapes_train': int(len(cs_train[0])),
+                 'cityscapes_val': int(len(zv))},
+           'cities': {'train': sorted(set(cs_train[2].tolist())), 'val': sorted(set(city.tolist()))},
+           'tests': {
+               'kitti -> cityscapes val': _cover(fit_k, zv, tv),
+               'cityscapes train -> kitti': _cover(fit_c, *kitti),
+               'cityscapes train -> cityscapes val': _cover(fit_c, zv, tv),
+               'both -> cityscapes val': _cover(both, zv, tv)},
+           'both_by_val_city': {c: _cover(both, zv[city == c], tv[city == c]) for c in np.unique(city)},
+           'final_fit': both}
+    # KITTI drives held out, Cityscapes train always in calibration
+    fold = _drive_folds(kitti_drive)
+    kz, kt = kitti
+    cv = {}
+    for lv in LEVELS:
+        inside, width = np.zeros(len(kz), bool), np.zeros(len(kz))
+        for f in range(N_DRIVE_FOLDS):
+            test = fold == f
+            fit = conformal.calibrate_worst_group({'kitti': (kz[~test], kt[~test]),
+                                                   'cityscapes_train': cs_train[:2]}, levels=(lv,))
+            inside[test], width[test] = _pooled(kz[test], kt[test], fit['z0_m'], fit['q'][f'{lv:g}'])
+        cv[f'{lv:g}'] = _summarise(kz, inside, width)
+    out['tests']['both, kitti drives held out (10-fold)'] = cv
+    return out
+
+
+def run(root, devkit, cityscapes=None, device=None):
     drives = load_drive_mapping(devkit)
     res, rec = evaluate(root, list_frames(root), [KNOWN_FOV, UNKNOWN_FOV], return_records=True,
                         drives=drives)
@@ -139,11 +194,19 @@ def run(root, devkit):
             'final_fit': fit_all,
             'unknown_fov_with_final_fit': unknown,
         }
+        if g == 'vehicle':
+            kitti_vehicle = (z_hat, z_true, drive)
+    if cityscapes:
+        print("Cityscapes 3D: ranging D-FINE boxes on train and val ...", flush=True)
+        tc = two_cameras(kitti_vehicle[:2], _cityscapes(cityscapes, 'train', device),
+                         _cityscapes(cityscapes, 'val', device), kitti_vehicle[2])
+        out['vehicle_two_cameras'] = tc
+        final['vehicle'] = tc['final_fit']
     return out, final
 
 
 def to_markdown(out):
-    L = ["# Calibrated range intervals (KITTI: held-out drives and held-out days)\n",
+    L = ["# Calibrated range intervals (KITTI held-out drives and days; Cityscapes 3D held-out cities)\n",
          "Ranges from ground-truth boxes with the true focal length and online self-calibration "
          "per drive. Interval: Z * exp(+/- q * sqrt(1 + (Z / z0)^2)), z0 and q by split conformal "
          "on the training part of each split (evaluation/conformal.py). Nominal coverage: "
@@ -185,11 +248,40 @@ def to_markdown(out):
                     f"{100 * per[b]['coverage']:.1f}% (width {100 * per[b]['rel_width']:.0f}%, n={per[b]['n']})"
                     if per[b]['n'] else "-" for b in bins) + " |")
         ff = d['final_fit']
-        L.append(f"\nFinal fit (all days, n={ff['n']}): z0 = {ff['z0_m']:.1f} m, q = "
+        shipped = ("the shipped model" if not (g == 'vehicle' and out.get('vehicle_two_cameras'))
+                   else "not shipped: the vehicle model is the two-camera fit below")
+        L.append(f"\nKITTI fit (all days, n={ff['n']}; {shipped}): z0 = {ff['z0_m']:.1f} m, q = "
                  + ", ".join(f"{k}: {v:.4f}" for k, v in ff['q'].items()) + ".\n")
         L.append("With the focal length guessed (90 deg HFOV), the same intervals cover: " + ", ".join(
             f"{100 * float(lv):g}% -> {100 * c['all']['coverage']:.1f}%"
             for lv, c in d['unknown_fov_with_final_fit'].items()) + ".\n")
+    tc = out.get('vehicle_two_cameras')
+    if tc:
+        n = tc['n']
+        L.append("\n## Vehicles on two cameras (KITTI + Cityscapes 3D)\n")
+        L.append(f"KITTI: {n['kitti']} vehicles, ground-truth boxes. Cityscapes 3D: the pipeline's D-FINE "
+                 "boxes matched at IoU 0.5, true focal length, self-calibration per city, contact offset; "
+                 f"train {n['cityscapes_train']} vehicles ({len(tc['cities']['train'])} cities), val "
+                 f"{n['cityscapes_val']} ({', '.join(tc['cities']['val'])}, in no calibration set). "
+                 "The shipped model: KITTI + Cityscapes train, the larger of the two cameras' quantiles "
+                 "(conformal.calibrate_worst_group). 'A -> B': calibrated on A, coverage on B, by "
+                 "estimated range.\n")
+        bins = list(next(iter(next(iter(tc['tests'].values())).values())))
+        L.append("| Calibrated on -> tested on | Level | " + " | ".join(bins) + " |")
+        L.append("|---|---|" + "---|" * len(bins))
+        for name, per_lv in tc['tests'].items():
+            for lv, per in per_lv.items():
+                L.append(f"| {name} | {100 * float(lv):g}% | " + " | ".join(
+                    f"{100 * per[b]['coverage']:.1f}% (width {100 * per[b]['rel_width']:.0f}%, n={per[b]['n']})"
+                    if per[b]['n'] else "-" for b in bins) + " |")
+        L.append("\nShipped model on each held-out Cityscapes city: " + "; ".join(
+            f"{c}: " + ", ".join(f"{100 * float(lv):g}% -> {100 * per['all']['coverage']:.1f}%"
+                                 for lv, per in v.items()) for c, v in tc['both_by_val_city'].items()) + ".\n")
+        ff = tc['final_fit']
+        L.append(f"Shipped vehicle fit: z0 = {ff['z0_m']:.1f} m, q = " + ", ".join(
+            f"{k}: {v:.4f}" for k, v in ff['q'].items()) + "; per camera: " + "; ".join(
+            f"{g} " + ", ".join(f"{k}: {v:.4f}" for k, v in qq.items()) for g, qq in ff['q_by_group'].items())
+            + ".\n")
     return "\n".join(L) + "\n"
 
 
@@ -199,9 +291,19 @@ def main():
     ap.add_argument('--devkit', default='data/kitti/devkit_object')
     ap.add_argument('--out', default='results/phase3')
     ap.add_argument('--model-out', default='models/range_intervals.json')
+    ap.add_argument('--cityscapes', default='data/cityscapes')
+    ap.add_argument('--no-cityscapes', action='store_true', help='KITTI only')
+    ap.add_argument('--device', default=None)
     args = ap.parse_args()
+    cityscapes = None if args.no_cityscapes else args.cityscapes
+    if cityscapes and not os.path.isdir(os.path.join(cityscapes, 'gtBbox3d')):
+        print(f"No {cityscapes}/gtBbox3d: KITTI only.")
+        cityscapes = None
+    if cityscapes and args.device is None:
+        import torch
+        args.device = 'mps' if torch.backends.mps.is_available() else 'cpu'
 
-    out, final = run(args.root, args.devkit)
+    out, final = run(args.root, args.devkit, cityscapes, args.device)
     stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
     out['timestamp'] = stamp
     os.makedirs(args.out, exist_ok=True)
@@ -215,14 +317,21 @@ def main():
         'description': "Range interval Z * exp(+/- q * sqrt(1 + (Z / z0)^2)) per object group and "
                        "coverage level. Written by scripts/calibrate_range_intervals.py.",
         'data': "KITTI object training (7,481 frames, 141 drives), ground-truth boxes, true focal "
-                "length, online horizon + camera-height self-calibration per drive",
+                "length, online horizon + camera-height self-calibration per drive"
+                + ("; vehicles also Cityscapes 3D train, D-FINE boxes, true focal length, "
+                   "self-calibration per city, contact offset (larger quantile of the two cameras)"
+                   if 'vehicle_two_cameras' in out else ""),
         'valid_when': "the focal length (HFOV) is right; a guessed FOV adds a scale error not covered",
-        'held_out_coverage': {g: {'drives_10fold': {lv: per['all']['coverage'] for lv, per in d['drive_cv'].items()},
-                                  'days_pooled': {lv: per['all']['coverage'] for lv, per in d['held_out_pooled'].items()}}
+        'held_out_coverage': {g: {'kitti_drives_10fold': {lv: per['all']['coverage'] for lv, per in d['drive_cv'].items()},
+                                  'kitti_days_pooled': {lv: per['all']['coverage'] for lv, per in d['held_out_pooled'].items()}}
                               for g, d in out['groups'].items()},
         'groups': {g: {'z0_m': f['z0_m'], 'q': f['q'], 'n': f['n']} for g, f in final.items()},
         'created': stamp,
     }
+    if 'vehicle_two_cameras' in out:
+        model['held_out_coverage']['vehicle'].update({
+            name: {lv: per['all']['coverage'] for lv, per in per_lv.items()}
+            for name, per_lv in out['vehicle_two_cameras']['tests'].items()})
     with open(args.model_out, 'w') as fh:
         json.dump(model, fh, indent=2)
     print(md)

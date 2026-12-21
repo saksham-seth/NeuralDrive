@@ -13,72 +13,47 @@ def events_of_type(events, event_type):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# HIGH_RISK
+# FCW_WARNING
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestHighRiskDetection:
+class TestCollisionWarning:
 
-    def test_detects_sustained_high_risk(self, high_risk_frames):
-        """A 3-second window above threshold should produce one event."""
-        events = detect_events(high_risk_frames)
-        hr = events_of_type(events, EventType.HIGH_RISK)
-        assert len(hr) == 1
+    def test_one_event_per_warning_window(self, warning_frames):
+        events = detect_events(warning_frames)
+        assert len(events_of_type(events, EventType.FCW_WARNING)) == 1
 
-    def test_peak_value_is_maximum_risk(self, high_risk_frames):
-        """peak_value should be the worst (highest) risk score in the window."""
-        events = detect_events(high_risk_frames)
-        hr     = events_of_type(events, EventType.HIGH_RISK)
-        assert hr[0]['peak_value'] == pytest.approx(75.0)
+    def test_peak_is_the_shortest_ttc(self, warning_frames):
+        fcw = events_of_type(detect_events(warning_frames), EventType.FCW_WARNING)[0]
+        assert fcw['peak_value'] == pytest.approx(1.2)
+        assert fcw['details'] == {'min_ttc_s': 1.2}
+        assert fcw['severity'] == EventSeverity.HIGH
 
-    def test_no_event_when_duration_too_short(self):
-        """
-        Risk spike lasting only 0.5 seconds (below 2.0s minimum).
-        No event should be emitted.
-        """
-        frames = [
-            make_frame(0.0, risk_score=20.0),
-            make_frame(0.5, risk_score=80.0),   # spike — only 1 frame
-            make_frame(1.0, risk_score=20.0),
-        ]
-        events = detect_events(frames)
-        assert len(events_of_type(events, EventType.HIGH_RISK)) == 0
+    def test_a_single_warning_frame_counts(self):
+        """The engine already holds a warning for 1 s: no minimum duration here."""
+        frames = [make_frame(0.0), make_frame(0.5, fcw_level='warning', lead_ttc_s=2.2), make_frame(1.0)]
+        fcw = events_of_type(detect_events(frames), EventType.FCW_WARNING)
+        assert len(fcw) == 1 and fcw[0]['severity'] == EventSeverity.MEDIUM
 
-    def test_severity_medium_at_boundary(self):
-        """Risk between 60 and 80 should give severity MEDIUM."""
-        frames = [make_frame(i * 0.5, risk_score=65.0) for i in range(10)]
-        events = detect_events(frames)
-        hr     = events_of_type(events, EventType.HIGH_RISK)
-        assert len(hr) == 1
-        assert hr[0]['severity'] == EventSeverity.MEDIUM
+    def test_held_frame_without_ttc_counts_at_the_threshold(self):
+        frames = [make_frame(0.0, fcw_level='warning', lead_ttc_s=None)]
+        fcw = events_of_type(detect_events(frames), EventType.FCW_WARNING)
+        assert fcw[0]['peak_value'] == pytest.approx(2.5)
 
-    def test_severity_high_above_80(self):
-        """Peak risk >= 80 should give severity HIGH."""
-        frames = [make_frame(i * 0.5, risk_score=85.0) for i in range(10)]
-        events = detect_events(frames)
-        hr     = events_of_type(events, EventType.HIGH_RISK)
-        assert hr[0]['severity'] == EventSeverity.HIGH
+    def test_caution_is_not_a_warning(self):
+        frames = [make_frame(i * 0.5, fcw_level='caution', lead_ttc_s=3.5) for i in range(10)]
+        assert events_of_type(detect_events(frames), EventType.FCW_WARNING) == []
 
     def test_two_separate_windows(self):
-        """Two distinct risk spikes should produce two separate events."""
-        frames = []
-        for i in range(30):
-            ts   = i * 0.5
-            # spike at 2-5s and again at 8-11s
-            risk = 75.0 if (2.0 <= ts <= 5.0 or 8.0 <= ts <= 11.0) else 15.0
-            frames.append(make_frame(ts, risk_score=risk))
-
-        events = detect_events(frames)
-        hr     = events_of_type(events, EventType.HIGH_RISK)
-        assert len(hr) == 2
+        frames = [make_frame(i * 0.5, fcw_level='warning' if (2.0 <= i * 0.5 <= 5.0 or 8.0 <= i * 0.5 <= 11.0)
+                             else 'clear', lead_ttc_s=2.0) for i in range(30)]
+        assert len(events_of_type(detect_events(frames), EventType.FCW_WARNING)) == 2
 
     def test_empty_frames_no_events(self):
         """Empty input should produce no events — no crash."""
         assert detect_events([]) == []
 
-    def test_no_events_below_threshold(self, empty_frames):
-        """All risk scores below 60 → no HIGH_RISK events."""
-        events = detect_events(empty_frames)
-        assert len(events_of_type(events, EventType.HIGH_RISK)) == 0
+    def test_no_events_when_clear(self, empty_frames):
+        assert events_of_type(detect_events(empty_frames), EventType.FCW_WARNING) == []
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -160,17 +135,17 @@ class TestPedestrianAlertDetection:
 
 class TestMultipleEvents:
 
-    def test_high_risk_and_close_following_simultaneously(self):
+    def test_warning_and_close_following_simultaneously(self):
         """
-        High risk AND close following happening at the same time should
+        A collision warning AND close following at the same time should
         produce two separate events — one per type.
         """
         frames = [
-            make_frame(i * 0.5, risk_score=72.0, close_vehicle_m=6.0)
+            make_frame(i * 0.5, fcw_level='warning', lead_ttc_s=2.0, close_vehicle_m=6.0)
             for i in range(12)
         ]
         events = detect_events(frames)
-        assert len(events_of_type(events, EventType.HIGH_RISK)) >= 1
+        assert len(events_of_type(events, EventType.FCW_WARNING)) >= 1
         assert len(events_of_type(events, EventType.CLOSE_FOLLOWING)) >= 1
 
     def test_window_open_at_end_of_video(self):
@@ -179,10 +154,10 @@ class TestMultipleEvents:
         close and emit an event (if duration met).
         """
         frames = [
-            make_frame(i * 0.5, risk_score=70.0)
-            for i in range(10)   # 5 seconds of high risk, never drops
+            make_frame(i * 0.5, fcw_level='warning', lead_ttc_s=2.0)
+            for i in range(10)   # 5 seconds of warning, never drops
         ]
         events = detect_events(frames)
-        hr     = events_of_type(events, EventType.HIGH_RISK)
+        hr     = events_of_type(events, EventType.FCW_WARNING)
         assert len(hr) == 1   # window closed by end-of-video logic
         assert hr[0]['end_s'] == pytest.approx(frames[-1]['timestamp_s'])

@@ -26,6 +26,17 @@ def _set_wal_mode(dbapi_con, _):
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
+def _stale_tables() -> list[str]:
+    """Tables in the file whose columns differ from the models: create_all()
+    never alters an existing table, so these would fail on every insert."""
+    from sqlalchemy import inspect
+    from api.models.base import Base
+    insp = inspect(engine)
+    return [name for name, table in Base.metadata.tables.items()
+            if insp.has_table(name)
+            and {c['name'] for c in insp.get_columns(name)} != {c.name for c in table.columns}]
+
+
 def init_demo_db() -> None:
     """
     Create all tables if they don't exist.
@@ -33,9 +44,18 @@ def init_demo_db() -> None:
 
     We use create_all() instead of Alembic here because:
     1. SQLite doesn't support ALTER TABLE for many operations anyway
-    2. The demo database is ephemeral — if the schema changes, delete the file
+    2. The demo database is ephemeral: if the schema changed, the old file is
+       moved aside to <file>.old-schema (kept, not deleted) and a new one made
     3. Alembic migrations are for the production PostgreSQL database only
     """
     from api.models.base import Base
     import api.models  # noqa: F401 — registers all model classes
+    stale = _stale_tables()
+    if stale:
+        engine.dispose()
+        for suffix in ('', '-wal', '-shm'):
+            if os.path.exists(_DB_FILE + suffix):
+                os.replace(_DB_FILE + suffix, _DB_FILE + '.old-schema' + suffix)
+        print(f"Demo database schema changed ({', '.join(stale)}): "
+              f"moved the old file to {_DB_FILE}.old-schema")
     Base.metadata.create_all(engine)

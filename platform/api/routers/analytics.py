@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from api.database import get_db
-from api.services.analytics_service import get_summary, get_risk_timeline
+from api.services.analytics_service import get_summary, get_fcw_timeline
 from api.schemas.analytics import AnalyticsSummary
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -17,9 +17,9 @@ async def analytics_summary(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/timeline/{video_id}")
-async def risk_timeline(video_id: int, db: AsyncSession = Depends(get_db)):
+async def fcw_timeline(video_id: int, db: AsyncSession = Depends(get_db)):
     """
-    Per-frame risk score over time for one video.
-    Returns [{t: float, risk: float}] suitable for charting.
+    Per-frame collision-warning level and lead TTC over time for one video.
+    Returns [{t: float, fcw_level: str, ttc_s: float | None}] for charting.
     """
-    return await get_risk_timeline(video_id, db)
+    return await get_fcw_timeline(video_id, db)

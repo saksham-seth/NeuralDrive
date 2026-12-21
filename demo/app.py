@@ -64,9 +64,11 @@ def _write(frames, fps, path):
     out.release()
 
 
-def process(video_path, progress=gr.Progress()):
+def process(video_path, hfov_deg=None, progress=gr.Progress()):
     """
-    Analyse a clip and store results.
+    Analyse a clip and store results. hfov_deg: the camera's horizontal FOV if
+    known; then distances get calibrated 90% intervals (the collision warning
+    works without it).
     Returns: output video path, scene summary, event summary text.
     """
     if video_path is None:
@@ -77,7 +79,8 @@ def process(video_path, progress=gr.Progress()):
     if abs_path in PRECOMPUTED and os.path.exists(PRECOMPUTED[abs_path]):
         pre  = PRECOMPUTED[abs_path]
         evs  = ""   # precomputed clips don't store fresh events
-        return pre, "Pre-computed demo clip. Upload your own video to analyze live.", evs
+        return pre, ("Pre-computed demo clip (camera FOV unknown, so no distance intervals). "
+                     "Upload your own video to analyze live."), evs
 
     progress(0.02, desc="Loading video...")
 
@@ -86,6 +89,7 @@ def process(video_path, progress=gr.Progress()):
                  desc=f"Analysing frame {done}/{total}...")
 
     with _engine_lock:
+        _engine.set_hfov(float(hfov_deg) if hfov_deg and hfov_deg > 0 else None)
         results, src_fps, stride = process_video(
             video_path, _engine,
             max_frames=MAX_FRAMES,
@@ -133,7 +137,7 @@ def process(video_path, progress=gr.Progress()):
 def load_history():
     rows = get_history(limit=30)
     if not rows:
-        return pd.DataFrame(columns=['ID','Clip','Duration','Avg Risk',
+        return pd.DataFrame(columns=['ID','Clip','Duration','Warning',
                                      'Events','Analyzed'])
     return pd.DataFrame(rows)
 
@@ -171,14 +175,14 @@ def load_analytics():
         f"|--------|-------|\n"
         f"| Clips analysed | **{total}** |\n"
         f"| Total footage | **{a['total_duration_hours']} hrs** |\n"
-        f"| Average risk score | **{a['avg_risk_score']}%** |\n"
+        f"| Frames with a collision warning | **{100 * a['warning_frame_share']:.1f}%** |\n"
         f"| Total events detected | "
         f"**{sum(a['events_by_type'].values())}** |"
     )
 
     # Events bar chart data
     event_labels = {
-        'HIGH_RISK'       : 'High Risk',
+        'FCW_WARNING'     : 'Collision Warning',
         'CLOSE_FOLLOWING' : 'Close Following',
         'PEDESTRIAN_ALERT': 'Pedestrian Alert',
     }
@@ -231,6 +235,7 @@ with gr.Blocks(
     gr.HTML("""
     <div class="title-area"><h1>NeuralDrive</h1></div>
     <p class="subtitle">
+        <span class="pill">Collision Warning</span>
         <span class="pill">Segmentation</span>
         <span class="pill">Detection</span>
         <span class="pill">Depth</span>
@@ -250,6 +255,11 @@ with gr.Blocks(
                     video_in = gr.Video(label="Upload dashcam clip", height=180)
                     gr.Examples(examples=EXAMPLES, inputs=video_in,
                                 label="Sample clips", examples_per_page=3)
+                    fov_in    = gr.Number(
+                        label="Camera horizontal FOV in degrees (optional)",
+                        value=None, minimum=0, maximum=170,
+                        info="If you know it, distances get calibrated 90% intervals. "
+                             "The collision warning (time to collision) does not need it.")
                     run_btn   = gr.Button("Analyze Video",
                                           elem_classes=["analyze-btn"])
                     scene_out = gr.Markdown("Upload a clip and click **Analyze Video**.")
@@ -264,7 +274,7 @@ with gr.Blocks(
                     gr.HTML("""
                     <div style="display:flex;gap:20px;margin-top:8px;
                                 color:#475569;font-size:.78rem;">
-                        <span>↖ <b style="color:#a78bfa">Scene</b> seg + detection + risk</span>
+                        <span>↖ <b style="color:#a78bfa">Scene</b> seg + detection + collision warning</span>
                         <span>↗ <b style="color:#34d399">Radar</b> BEV + trajectories</span>
                         <span>↙ <b style="color:#f97316">Depth</b> warm=close, cool=far</span>
                         <span>↘ <b style="color:#f87171">Entropy</b> SegFormer per-pixel confidence</span>
@@ -273,7 +283,7 @@ with gr.Blocks(
 
             run_btn.click(
                 fn=process,
-                inputs=[video_in],
+                inputs=[video_in, fov_in],
                 outputs=[video_out, scene_out, event_out],
                 concurrency_limit=1,   # one shared engine: queue, don't overlap
             )

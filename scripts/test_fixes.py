@@ -5,7 +5,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import torch
 
-from inference.engine import DriveEngine, _preprocess, _compute_risk
+from inference.engine import DriveEngine, _preprocess
+from inference.fcw import ForwardCollisionWarning
 
 def run():
     print("=== Step 12 Tests ===\n")
@@ -30,18 +31,20 @@ def run():
     assert t.shape == (1, 3, 256, 512), f"GoPro -> wrong shape: {t.shape}"
     print(f"   4:3 2880x2160 -> model input: {list(t.shape)} OK")
 
-    # 2. Risk score calibration
-    print("\n2. Risk score calibration")
-    # Clear highway: no objects, low uncertainty
-    clear = _compute_risk(None, [])
-    print(f"   No objects, no uncertainty: {clear:.1f}% (expected < 5)")
-    assert clear < 5, f"Empty road risk too high: {clear}"
+    # 2. Forward-collision warning
+    print("\n2. Forward-collision warning")
+    fcw = ForwardCollisionWarning()
+    clear = fcw.update([], 0.0)['level']
+    print(f"   No objects: {clear} (expected clear)")
+    assert clear == 'clear'
 
-    # Mock close vehicle
-    close_det = [{'world_x': 0.5, 'world_z': 8.0, 'class_name': 'car'}]
-    dangerous = _compute_risk(None, close_det)
-    print(f"   Car at 8m: {dangerous:.1f}% (expected > 20)")
-    assert dangerous > 20, f"Close car risk too low: {dangerous}"
+    # A close car that is not closing is not a warning; one closing at TTC 2 s is
+    parked = [{'world_x': 0.5, 'world_z': 8.0, 'class_name': 'car', 'range_valid': True, 'ttc_s': None}]
+    closing = [dict(parked[0], ttc_s=2.0)]
+    print(f"   Car at 8 m, not closing: {fcw.update(parked, 0.1)['level']} (expected clear)")
+    assert fcw.update(parked, 0.1)['level'] == 'clear'
+    print(f"   Car at 8 m, TTC 2 s: {fcw.update(closing, 0.2)['level']} (expected warning)")
+    assert fcw.update(closing, 0.2)['level'] == 'warning'
 
     print("\n3. Tracker box smoothing (Kalman)")
     from models.prediction.tracker import Tracker

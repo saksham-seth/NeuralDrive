@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from api.demo_db import SessionLocal
 from api.models.video      import Video, VideoStatus
@@ -66,7 +66,8 @@ def save_analysis(
                 video_id      = video.id,
                 frame_idx     = i,
                 timestamp_s   = round(ts, 3),
-                risk_score    = round(r.get('risk_score', 0), 2),
+                fcw_level     = r['fcw']['level'],
+                lead_ttc_s    = (round(r['fcw']['ttc_s'], 3) if r['fcw']['ttc_s'] is not None else None),
                 n_vehicles    = n_vehicles,
                 n_pedestrians = n_pedestrians,
             )
@@ -86,7 +87,8 @@ def save_analysis(
 
             frame_records.append({
                 'timestamp_s'  : ts,
-                'risk_score'   : r.get('risk_score', 0),
+                'fcw_level'    : r['fcw']['level'],
+                'lead_ttc_s'   : r['fcw']['ttc_s'],
                 'detections'   : detections,
                 'n_vehicles'   : n_vehicles,
                 'n_pedestrians': n_pedestrians,
@@ -143,9 +145,9 @@ def get_history(limit: int = 30) -> list[dict]:
 
         rows = []
         for v in videos:
-            avg_risk = (db.query(func.avg(FrameResult.risk_score))
-                        .filter(FrameResult.video_id == v.id)
-                        .scalar())
+            warn_share = (db.query(func.avg(case((FrameResult.fcw_level == 'warning', 1.0), else_=0.0)))
+                          .filter(FrameResult.video_id == v.id)
+                          .scalar())
             ev_count = (db.query(func.count(Event.id))
                         .filter(Event.video_id == v.id)
                         .scalar())
@@ -154,7 +156,7 @@ def get_history(limit: int = 30) -> list[dict]:
                 'ID'         : v.id,
                 'Clip'       : v.original_name or v.filename,
                 'Duration'   : f"{v.duration_s:.1f}s" if v.duration_s else "—",
-                'Avg Risk'   : f"{avg_risk:.0f}%" if avg_risk else "—",
+                'Warning'    : f"{100 * warn_share:.0f}% of frames" if warn_share is not None else "—",
                 'Events'     : ev_count or 0,
                 'Analyzed'   : (v.processed_at.strftime('%b %d %H:%M')
                                if v.processed_at else "—"),
@@ -194,10 +196,10 @@ def get_analytics() -> dict[str, Any]:
                      .filter(Video.status == VideoStatus.COMPLETE)
                      .scalar() or 0)
 
-        avg_risk = (db.query(func.avg(FrameResult.risk_score))
-                    .join(Video, FrameResult.video_id == Video.id)
-                    .filter(Video.status == VideoStatus.COMPLETE)
-                    .scalar())
+        warn_share = (db.query(func.avg(case((FrameResult.fcw_level == 'warning', 1.0), else_=0.0)))
+                      .join(Video, FrameResult.video_id == Video.id)
+                      .filter(Video.status == VideoStatus.COMPLETE)
+                      .scalar())
 
         # Events by type
         ev_rows = (db.query(Event.event_type, func.count(Event.id))
@@ -210,6 +212,6 @@ def get_analytics() -> dict[str, Any]:
     return {
         'total_clips'          : total,
         'total_duration_hours' : round(total_dur / 3600, 2),
-        'avg_risk_score'       : round(avg_risk, 1) if avg_risk else 0,
+        'warning_frame_share'  : round(warn_share, 3) if warn_share is not None else 0,
         'events_by_type'       : events_by_type,
     }

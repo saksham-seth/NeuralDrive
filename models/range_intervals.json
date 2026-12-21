@@ -1,24 +1,44 @@
 {
   "description": "Range interval Z * exp(+/- q * sqrt(1 + (Z / z0)^2)) per object group and coverage level. Written by scripts/calibrate_range_intervals.py.",
-  "data": "KITTI object training (7,481 frames, 141 drives), ground-truth boxes, true focal length, online horizon + camera-height self-calibration per drive",
+  "data": "KITTI object training (7,481 frames, 141 drives), ground-truth boxes, true focal length, online horizon + camera-height self-calibration per drive; vehicles also Cityscapes 3D train, D-FINE boxes, true focal length, self-calibration per city, contact offset (larger quantile of the two cameras)",
   "valid_when": "the focal length (HFOV) is right; a guessed FOV adds a scale error not covered",
   "held_out_coverage": {
     "vehicle": {
-      "drives_10fold": {
+      "kitti_drives_10fold": {
         "0.68": 0.682697904540163,
         "0.9": 0.90046565774156
       },
-      "days_pooled": {
+      "kitti_days_pooled": {
         "0.68": 0.5929860302677532,
         "0.9": 0.8705616996507567
+      },
+      "kitti -> cityscapes val": {
+        "0.68": 0.531317494600432,
+        "0.9": 0.8156947444204463
+      },
+      "cityscapes train -> kitti": {
+        "0.68": 0.8210128055878929,
+        "0.9": 0.9593277066356228
+      },
+      "cityscapes train -> cityscapes val": {
+        "0.68": 0.6911447084233261,
+        "0.9": 0.9085673146148309
+      },
+      "both -> cityscapes val": {
+        "0.68": 0.6925845932325414,
+        "0.9": 0.9085673146148309
+      },
+      "both, kitti drives held out (10-fold)": {
+        "0.68": 0.8189027939464494,
+        "0.9": 0.9590366705471478
       }
     },
     "pedestrian": {
-      "drives_10fold": {
+      "kitti_drives_10fold": {
         "0.68": 0.6551601423487544,
         "0.9": 0.8462633451957295
       },
-      "days_pooled": {
+      "kitti_days_pooled": {
         "0.68": 0.7120996441281139,
         "0.9": 0.8444839857651245
       }
@@ -26,12 +46,12 @@
   },
   "groups": {
     "vehicle": {
-      "z0_m": 16.56320644976515,
+      "z0_m": 18.26189067509756,
       "q": {
-        "0.68": 0.06342996410409711,
-        "0.9": 0.11843431940040394
+        "0.68": 0.09602394385698206,
+        "0.9": 0.1711697807025859
       },
-      "n": 13744
+      "n": 21776
     },
     "pedestrian": {
       "z0_m": 5.658871824840108,
@@ -42,5 +62,5 @@
       "n": 2810
     }
   },
-  "created": "2026-12-21T11:03:05+00:00"
+  "created": "2026-12-21T12:16:18+00:00"
 }

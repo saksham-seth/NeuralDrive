@@ -113,7 +113,8 @@ def process_video_task(self, video_id: int, file_path: str) -> dict:
                     video_id      = video_id,
                     frame_idx     = i,
                     timestamp_s   = round(timestamp_s, 3),
-                    risk_score    = round(r.get('risk_score', 0), 2),
+                    fcw_level     = r['fcw']['level'],
+                    lead_ttc_s    = (round(r['fcw']['ttc_s'], 3) if r['fcw']['ttc_s'] is not None else None),
                     n_vehicles    = n_vehicles,
                     n_pedestrians = n_pedestrians,
                 )
@@ -133,7 +134,8 @@ def process_video_task(self, video_id: int, file_path: str) -> dict:
 
                 frame_records.append({
                     'timestamp_s'  : timestamp_s,
-                    'risk_score'   : r.get('risk_score', 0),
+                    'fcw_level'    : r['fcw']['level'],
+                    'lead_ttc_s'   : r['fcw']['ttc_s'],
                     'detections'   : detections,
                     'n_vehicles'   : n_vehicles,
                     'n_pedestrians': n_pedestrians,

@@ -63,7 +63,7 @@ def test_full():
     assert r.status_code == 200
     detail = r.json()
     print(f"✓ Video detail: {detail['total_frames']} frames, "
-          f"avg_risk={detail['avg_risk_score']}, "
+          f"warning_share={detail['warning_frame_share']}, "
           f"events={detail['event_count']}")
 
     # 6. Get events
@@ -80,18 +80,18 @@ def test_full():
     a = r.json()
     assert a["total_videos"] >= 1
     print(f"✓ Analytics: {a['total_videos']} video(s), "
-          f"avg_risk={a['avg_risk_score']}")
+          f"warning_share={a['warning_frame_share']}")
 
     # 8. Event filter
-    r = requests.get(f"{BASE}/events?event_type=HIGH_RISK")
+    r = requests.get(f"{BASE}/events?event_type=FCW_WARNING")
     assert r.status_code == 200
-    print(f"✓ Event filter (HIGH_RISK): {len(r.json())} results")
+    print(f"✓ Event filter (FCW_WARNING): {len(r.json())} results")
 
-    # 9. Risk timeline
+    # 9. Warning timeline
     r = requests.get(f"{BASE}/analytics/timeline/{vid}")
     assert r.status_code == 200
     timeline = r.json()
-    print(f"✓ Risk timeline: {len(timeline)} data points")
+    print(f"✓ Warning timeline: {len(timeline)} data points")
 
     # 10. Delete
     r = requests.delete(f"{BASE}/videos/{vid}")

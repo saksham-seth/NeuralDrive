@@ -5,7 +5,7 @@ from api.models.base import Base
 
 
 class EventType(str, enum.Enum):
-    HIGH_RISK        = "HIGH_RISK"
+    FCW_WARNING      = "FCW_WARNING"
     CLOSE_FOLLOWING  = "CLOSE_FOLLOWING"
     PEDESTRIAN_ALERT = "PEDESTRIAN_ALERT"
 

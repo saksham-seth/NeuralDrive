@@ -3,7 +3,8 @@ import pytest
 
 def make_frame(
     timestamp_s: float,
-    risk_score: float = 20.0,
+    fcw_level: str = 'clear',
+    lead_ttc_s: float | None = None,
     n_pedestrians: int = 0,
     close_vehicle_m: float | None = None,
 ) -> dict:
@@ -23,7 +24,8 @@ def make_frame(
 
     return {
         'timestamp_s'  : timestamp_s,
-        'risk_score'   : risk_score,
+        'fcw_level'    : fcw_level,
+        'lead_ttc_s'   : lead_ttc_s,
         'detections'   : detections,
         'n_vehicles'   : len([d for d in detections
                                if d['class_name'] in ('car','truck','bus')]),
@@ -38,15 +40,16 @@ def empty_frames():
 
 
 @pytest.fixture
-def high_risk_frames():
+def warning_frames():
     """
-    Frames that contain one 3-second HIGH_RISK window (risk >= 60)
-    and return to normal before and after.
-    Timeline: 0-2s normal → 2-5s high risk → 5-8s normal
+    One 3-second collision-warning window, TTC falling from 2.4 to 1.2 s.
+    Timeline: 0-2s clear → 2-5s warning → 5-8s clear
     """
     frames = []
     for i in range(16):
-        ts   = i * 0.5
-        risk = 75.0 if 2.0 <= ts <= 5.0 else 20.0
-        frames.append(make_frame(ts, risk_score=risk))
+        ts = i * 0.5
+        if 2.0 <= ts <= 5.0:
+            frames.append(make_frame(ts, fcw_level='warning', lead_ttc_s=2.4 - 0.2 * (ts - 2.0) / 0.5))
+        else:
+            frames.append(make_frame(ts))
     return frames

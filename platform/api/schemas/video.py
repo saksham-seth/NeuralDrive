@@ -31,8 +31,8 @@ class VideoDetail(VideoSummary):
     Returned for single video GET — includes summary stats computed
     from the stored frame results.
     """
-    avg_risk_score:   float | None = None
-    max_risk_score:   float | None = None
+    warning_frame_share: float | None = None
+    min_ttc_s:        float | None = None
     total_frames:     int = 0
     total_detections: int = 0
     event_count:      int = 0
