@@ -107,6 +107,10 @@ not flicker. These thresholds are a design choice, not fitted to anything.
 - **What it does not know.** The lane is a straight 3.6 m corridor, so an oncoming car on a bend
   can count as in path. Velocities are relative to the ego car, which is what TTC needs.
 
+![vid2 from 2.2 s to 6.8 s: caution, then the warning with a red border as the car closes on a slower car, then caution again](docs/assets/warning_vid2.gif)
+
+*vid2, 2.2–6.8 s: caution, then the warning (red border) while closing on a slower car.*
+
 The geometry is unit-tested against synthetic projections ([`tests/test_geometry.py`](tests/test_geometry.py),
 [`tests/test_kitti.py`](tests/test_kitti.py)): range recovery from 3 m to 70 m, monotonicity, joint
 recovery of horizon and camera height from wrong priors, and exact range recovery for synthetic
