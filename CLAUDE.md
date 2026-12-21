@@ -278,6 +278,9 @@ twice). `to_model_frame` (engine) is the crop+resize both use.
   (ffmpeg). The user uploads it with their own account (`hf upload ...
   --repo-type space`); the repo can't be pushed as is (files > 10 MB outside
   LFS in its history). `NEURALDRIVE_DEVICE=cpu` forces the app's device.
+- Showcase video: `scripts/make_showcase_video.py` -> `debug_outputs/showcase.mp4`
+  (git-ignored), from the precomputed demos and `docs/assets/ttc_kitti.png`;
+  its result card copies README numbers (update both).
 - `demo/precomputed/*.mp4` must be regenerated after ANY pipeline change:
   `python scripts/precompute_demos.py --force` (~1.5 min for all three).
 - Detector evaluation (`scripts/evaluate.py --detectors fcos dfine`): the

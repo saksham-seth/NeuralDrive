@@ -439,7 +439,11 @@ That's about 2-3 months part-time. Applications are due around December 2027.
   (`scripts/make_ttc_figure.py`), demo clips re-rendered (no ghosting, no
   overlapping tags). The failure analysis is in the README text (KITTI false
   warnings by cause); an image gallery needs KITTI tracking images (15 GB),
-  not downloaded. Left: the 60-second video.
+  not downloaded. 60-second video: `scripts/make_showcase_video.py` cuts a
+  silent ~63 s showcase (title, the three clips with captions, the pipeline,
+  the measured numbers, the TTC chart) into `debug_outputs/showcase.mp4`
+  (git-ignored; upload it wherever it is linked from). Narration, if wanted,
+  is the owner's.
 - Optional: a config file in place of constructor defaults.
 
 **Stretch goals (only if wanted; none are needed for the application)**

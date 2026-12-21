@@ -364,6 +364,9 @@ D-FINE-M and SegFormer-B2 download from the Hugging Face Hub on first run, MiDaS
 `torch.hub`. No checkpoint is needed: `checkpoints/best_model.pt` (the custom
 EfficientNet-B3 model) is only loaded for the FCOS and MC-dropout ablations.
 
+`python scripts/make_showcase_video.py` cuts a silent one-minute showcase (the three clips with
+captions, the pipeline, the measured numbers) into `debug_outputs/showcase.mp4`.
+
 To host the demo on a Hugging Face Space, `python scripts/build_space.py --out ../neuraldrive-space`
 copies what the app runs on (git-tracked files only) and writes the Space's README header,
 `requirements.txt` and `packages.txt`; then upload that folder with your own account
