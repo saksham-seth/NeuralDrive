@@ -4,16 +4,16 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from models.prediction.tracker    import IoUTracker
+from models.prediction.tracker    import Tracker
 from models.prediction.trajectory import TrajectoryPredictor
 
 
 def run():
 
     # --- Test the tracker ---
-    print("=== Testing IoUTracker ===")
+    print("=== Testing Tracker ===")
 
-    tracker = IoUTracker(iou_threshold=0.3, max_age=5)
+    tracker = Tracker()
 
     # Simulate a car driving from right side of frame to left side over 10 frames.
     # Box slowly moves left each frame (x1 and x2 decrease).
@@ -25,7 +25,7 @@ def run():
         x1, y1, x2, y2 = 200 - offset, 100, 260 - offset, 150
         det = {
             'box':        [x1, y1, x2, y2],
-            'class_id':   2,               # car
+            'class_id':   2, 'class_name': 'car',
             'confidence': 0.85,
             'world_x':    -1.0 + frame * 0.2,   # drifting laterally
             'world_z':    20.0 - frame * 0.5,   # coming closer
@@ -40,15 +40,22 @@ def run():
     print(f"  Track ID stayed consistent: {track_ids_seen[0]}")
 
     # Simulate a new object appearing while the first is still tracked
-    tracker_2 = IoUTracker()
+    tracker_2 = Tracker()
     # Frame 0: one car
-    r0 = tracker_2.update([{'box': [100, 50, 180, 120], 'class_id': 2,
+    r0 = tracker_2.update([{'box': [100, 50, 180, 120], 'class_id': 2, 'class_name': 'car',
                              'confidence': 0.9, 'world_x': -3.0, 'world_z': 25.0}])
     # Frame 1: same car + a new pedestrian
     r1 = tracker_2.update([
-        {'box': [105, 52, 185, 122], 'class_id': 2,
+        {'box': [105, 52, 185, 122], 'class_id': 2, 'class_name': 'car',
          'confidence': 0.88, 'world_x': -2.9, 'world_z': 24.5},
-        {'box': [350, 100, 380, 200], 'class_id': 0,
+        {'box': [350, 100, 380, 200], 'class_id': 0, 'class_name': 'person',
+         'confidence': 0.75, 'world_x':  5.0, 'world_z': 15.0},
+    ])
+    # A new object is confirmed when it is seen a second time
+    r1 = tracker_2.update([
+        {'box': [110, 54, 190, 124], 'class_id': 2, 'class_name': 'car',
+         'confidence': 0.88, 'world_x': -2.8, 'world_z': 24.0},
+        {'box': [352, 100, 382, 200], 'class_id': 0, 'class_name': 'person',
          'confidence': 0.75, 'world_x':  5.0, 'world_z': 15.0},
     ])
     ids_frame1 = {d['class_id']: d['track_id'] for d in r1}

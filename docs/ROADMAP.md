@@ -241,27 +241,62 @@ That's about 2-3 months part-time. Applications are due around December 2027.
 > - Still open in Phase 1: tracker, hood mask in segmentation, optional
 >   BDD100K fine-tune.
 
+> Tracker done (2026-12-21), replayed on cached detections of the 3 clips:
+> - ByteTrack-style association, Kalman box prediction, buffered IoU for
+>   ~5 px distant cars, class-group gating, confirmation on the 2nd sighting.
+> - Track IDs over 80 processed frames: 100 / 107 / 49 (old greedy-IoU + EMA)
+>   -> 41 / 23 / 22. Mean track lifetime 1.4 / 0.5 / 2.1 s -> 3.8 / 3.0 / 5.5 s.
+>   Proxies only: the clips have no tracking ground truth.
+> - Found on the way: (1) D-FINE returned the same query as 'car' AND
+>   'truck' (32% of raw boxes), now de-duplicated per class group; (2) the
+>   horizon estimator clipped votes above 15% of the frame, so vid2 (camera
+>   pitched down, horizon at row ~35) was stuck at row 49; (3) the scene
+>   summary used different thresholds from the badge and labelled kerbside
+>   cars DANGER.
+> - Still open in Phase 1: hood mask (it also hides close cars' wheels on
+>   vid2), optional BDD100K fine-tune, the custom model's fate.
+
 - ~~Replace the Cityscapes-trained FCOS with a modern pretrained detector.~~
   Done (D-FINE-M). Optional: fine-tune on **BDD100K** (real dashcam frames) on
   a rented GPU for a few hours. Report mAP either way.
-- Tracker with a motion model (ByteTrack-style, Kalman + IoU), run on many
-  more frames than the current 80 samples, with class-consistent matching.
+- ~~Tracker with a motion model (ByteTrack-style, Kalman + IoU) with
+  class-consistent matching.~~ Done. Still open: run on more than 80 frames
+  per clip (6-8 Hz now), if the live demo's latency allows.
 - Mask the ego hood (vid2, vid3).
 - Decide the custom EfficientNet+FPN model's fate. Either keep it as "trained
   from scratch" with its measured numbers, or move it to `legacy/`. It's the
   only thing trained in-repo, so keeping it with honest numbers is a fine story.
 
 **Phase 2: distance you can trust (2-3 weeks)**
+
+> Done before the data arrived (2026-12-21):
+> - `scripts/evaluate_kitti.py` + `evaluation/kitti.py`, verified on a
+>   synthetic KITTI set (oracle mode recovers range exactly). Modes: oracle,
+>   prior, prior + horizon, prior + self-calibration, true FOV + horizon,
+>   true FOV + self-calibration, detected boxes.
+> - The synthetic run showed horizon-only calibration is wrong in a way that
+>   matters: with a wrong height prior it biases range differently at each
+>   distance (-14% near, +9% far, even with the true FOV). Fixed by fitting
+>   horizon AND camera height jointly from car boxes (y2 = v_h + c h / H):
+>   1-2% at every distance with the true FOV; with the 90 deg prior on an
+>   81 deg camera, a constant -12 to -15%. Now the engine default. On the
+>   clips it fits camera heights of 1.17 / 1.70 / 1.52 m.
+> - Per-track range Kalman filter (below) done, with outlier down-weighting
+>   and re-expression of track states when the calibration estimate changes.
+> - Range noise model fitted for filter consistency (mean NIS ~2 on vid1/vid3).
+>   The errors are heavy-tailed; KITTI will say whether the ranges are right.
+
 - **KITTI evaluation** (object split: images, labels, calibration, about
-  12 GB; the labels contain each object's true 3D position):
+  12 GB; the labels contain each object's true 3D position). Script ready:
   - Run with **ground-truth boxes**, which isolates the geometry, and with
     **detected boxes**, which gives the end-to-end number.
   - Error by range bin (0-10, 10-20, 20-40, 40+ m).
   - Compare: fixed camera prior vs self-calibrated horizon vs a metric-depth
     model (Depth Pro) sampled at the box.
-- Per-track **Kalman filter** on range and range rate. This gives smoother
-  velocity and TTC, and removes the EMA lag that the current tests document.
+- ~~Per-track **Kalman filter** on range and range rate.~~ Done.
 - Vote for the horizon per track, not per detection.
+- Calibration uncertainty in the displayed sigma: the FOV prior's scale
+  error is not in `range_sigma` (synthetic KITTI: ~1% within 1 sigma).
 - Optional: scale-change TTC (`dt / (s - 1)`), which needs no calibration.
 
 **Phase 3: collision warnings with honest uncertainty (2 weeks)**
@@ -305,10 +340,10 @@ NVIDIA non-commercial.
 1. **Phase 0 numbers:** once Cityscapes is extracted into `data/cityscapes/`,
    run `python scripts/evaluate.py --root data/cityscapes` and fill in the README.
 2. **KITTI download** (needs a free KITTI account): left colour images,
-   training labels and calibration for the object benchmark. With
-   ground-truth boxes, Phase 2's geometry evaluation can start *before* the
-   detector swap.
+   training labels and calibration for the object benchmark, unzipped to
+   `data/kitti/training/{image_2,label_2,calib}`. Then
+   `python scripts/evaluate_kitti.py --root data/kitti`.
 3. ~~Pick the detector for Phase 1.~~ Done: D-FINE-M.
-4. **Tracker** (Phase 1): a ByteTrack-style tracker (Kalman + IoU) over more
-   frames. With 10+ objects per frame now, greedy IoU at ~7 Hz fragments
-   tracks (track IDs reach the 90s on vid2).
+4. ~~Tracker (Phase 1).~~ Done.
+5. **Hood mask** (Phase 1): mask the ego hood in segmentation, and treat a
+   box whose bottom touches the hood as cut off (range is an upper bound).

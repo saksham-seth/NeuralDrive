@@ -43,9 +43,9 @@ def run():
     print(f"   Car at 8m: {dangerous:.1f}% (expected > 20)")
     assert dangerous > 20, f"Close car risk too low: {dangerous}"
 
-    print("\n3. Tracker EMA smoothing")
-    from models.prediction.tracker import IoUTracker
-    tracker = IoUTracker()
+    print("\n3. Tracker box smoothing (Kalman)")
+    from models.prediction.tracker import Tracker
+    tracker = Tracker()
     # Two frames: box moves 10px right
     det1 = {'box': [100, 50, 200, 150], 'class_id': 2, 'class_name': 'car',
              'confidence': 0.8, 'world_x': 0.0, 'world_z': 20.0}
@@ -53,10 +53,10 @@ def run():
              'confidence': 0.8, 'world_x': 0.0, 'world_z': 19.5}
     r1 = tracker.update([det1])
     r2 = tracker.update([det2])
-    # EMA: 0.6*110 + 0.4*100 = 106, not raw 110
+    # The Kalman update lands between the prediction (100) and the measurement (110)
     smoothed_x1 = r2[0]['box'][0]
-    print(f"   Box moved from x1=100 to 110. Smoothed x1={smoothed_x1} (expected ~106, raw would be 110)")
-    assert smoothed_x1 < 110, "EMA smoothing not working"
+    print(f"   Box moved from x1=100 to 110. Smoothed x1={smoothed_x1} (expected between 100 and 110)")
+    assert 100 <= smoothed_x1 <= 110, "box smoothing not working"
 
     print("\n=== Step 12 passed ===")
     print("Run 'python demo/app.py' to test the full demo.")

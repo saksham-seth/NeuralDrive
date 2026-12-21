@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,10 @@ init_demo_db()
 
 print(f"Loading NeuralDrive on {DEVICE}...")
 _engine = DriveEngine(checkpoint_path=CHECKPOINT, device=torch.device(DEVICE))
+# The engine holds per-video state (tracker, horizon, EMAs), so two clips must
+# never run through it at once. The Analyse button's concurrency_limit=1 makes
+# Gradio queue requests; this lock is the backstop if anything else calls in.
+_engine_lock = threading.Lock()
 print("Ready.")
 
 
@@ -80,11 +85,12 @@ def process(video_path, progress=gr.Progress()):
         progress(0.05 + 0.72 * (done / max(total, 1)),
                  desc=f"Analysing frame {done}/{total}...")
 
-    results, src_fps, stride = process_video(
-        video_path, _engine,
-        max_frames=MAX_FRAMES,
-        progress_callback=on_frame,
-    )
+    with _engine_lock:
+        results, src_fps, stride = process_video(
+            video_path, _engine,
+            max_frames=MAX_FRAMES,
+            progress_callback=on_frame,
+        )
 
     if not results:
         return None, "Could not read video.", ""
@@ -269,6 +275,7 @@ with gr.Blocks(
                 fn=process,
                 inputs=[video_in],
                 outputs=[video_out, scene_out, event_out],
+                concurrency_limit=1,   # one shared engine: queue, don't overlap
             )
 
         # ──────────────────────────────────────────────────────────────────────

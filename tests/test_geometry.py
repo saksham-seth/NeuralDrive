@@ -13,7 +13,6 @@ import pytest
 from models.geometry import (
     MAX_RANGE_M, CameraModel, HorizonEstimator, compute_crop,
 )
-from models.prediction.tracker import IoUTracker
 from models.prediction.trajectory import TrajectoryPredictor
 
 
@@ -115,6 +114,48 @@ def test_horizon_estimator_recovers_true_horizon(cam):
     assert est.value == pytest.approx(true_v, abs=2.0)
 
 
+def test_horizon_estimator_handles_camera_pitched_down():
+    """Steep downward pitch (horizon near the top, as on vid2) is not clipped."""
+    crop = compute_crop(1080, 1920)
+    cam = CameraModel.from_prior(crop, hfov_deg=90.0, height_m=1.35)
+    cam.horizon_v = 32.0                       # ~17 deg down
+    rng = np.random.default_rng(1)
+    est = HorizonEstimator(prior_v=112.0, height_m=cam.height_m)
+    for _ in range(60):
+        box = _project_car(cam, rng.uniform(10, 60), x=rng.uniform(-4, 4),
+                           height_m=rng.normal(1.55, 0.08))
+        est.update([{'class_name': 'car', 'box': box}])
+    assert est.value == pytest.approx(32.0, abs=2.0)
+
+
+def test_joint_fit_recovers_horizon_and_camera_height():
+    """Wrong height prior (1.1 m vs 1.6 m): the joint fit recovers both."""
+    crop = compute_crop(1080, 1920)
+    cam = CameraModel.from_prior(crop, hfov_deg=90.0, height_m=1.6)
+    rng = np.random.default_rng(2)
+    fixed = HorizonEstimator(prior_v=cam.horizon_v + 10, height_m=1.1)
+    joint = HorizonEstimator(prior_v=cam.horizon_v + 10, height_m=1.1, fit_height=True)
+    for _ in range(80):
+        box = _project_car(cam, rng.uniform(6, 50), x=rng.uniform(-4, 4),
+                           height_m=rng.normal(1.55, 0.05))
+        box[3] += rng.normal(0, 0.3)
+        det = {'class_name': 'car', 'box': box}
+        fixed.update([det]); joint.update([det])
+    assert joint.height_m == pytest.approx(1.6, abs=0.08)
+    assert joint.value == pytest.approx(cam.horizon_v, abs=1.0)
+    assert fixed.height_m == 1.1                          # the old rule keeps the prior
+    assert abs(fixed.value - cam.horizon_v) > 3.0         # and its horizon is off
+
+
+def test_joint_fit_falls_back_without_distance_spread(cam):
+    """Every car at the same distance gives no slope: keep the prior height."""
+    est = HorizonEstimator(prior_v=cam.horizon_v, height_m=cam.height_m, fit_height=True)
+    for i in range(60):
+        est.update([{'class_name': 'car', 'box': _project_car(cam, 20.0, x=-4 + 0.1 * i)}])
+    assert est.height_m == cam.height_m
+    assert est.value == pytest.approx(cam.horizon_v, abs=0.5)
+
+
 def test_horizon_votes_ignore_visible_car_side(cam):
     """A side-on car has a much wider box but the same height: same vote."""
     rear = _project_car(cam, 15.0, x=-3.0, width_m=1.8)
@@ -135,19 +176,6 @@ def test_horizon_estimator_ignores_people_and_truncated_boxes(cam):
 
 
 # ── Units in tracking and prediction ─────────────────────────────────────────
-
-def test_tracker_velocity_is_metres_per_second():
-    tr = IoUTracker()
-    dt = 0.2                                   # 5 processed frames per second
-    for i in range(30):
-        # A car closing at 5 m/s: 1 m per processed frame
-        tr.update([{'box': [100, 50, 200, 150], 'class_id': 2,
-                    'world_x': 0.0, 'world_z': 60.0 - 1.0 * i}])
-    tid = next(iter(tr.tracks))
-    # The world-position EMA lags at track start (a known limitation; a Kalman
-    # filter would fix it) but once settled the slope is exact.
-    assert tr.get_velocity(tid, dt=dt) == pytest.approx(-5.0, rel=0.05)
-
 
 def test_trajectory_uses_frame_interval():
     pred = TrajectoryPredictor(n_hypotheses=3, n_future_steps=4, dt=0.5)

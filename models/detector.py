@@ -41,6 +41,12 @@ COCO_TO_PIPELINE = {
     'motorcycle': 'motorcycle', 'bus': 'bus', 'train': 'train', 'truck': 'truck',
 }
 
+# Classes a detector confuses with each other: one physical object, one box.
+CLASS_GROUP = {'car': 'vehicle', 'truck': 'vehicle', 'bus': 'vehicle', 'train': 'vehicle',
+               'motorcycle': 'two_wheeler', 'bicycle': 'two_wheeler',
+               'person': 'person', 'rider': 'person'}
+DUPLICATE_IOU = 0.7
+
 
 def _patch_mps_position_embeddings():
     """
@@ -73,14 +79,29 @@ def _patch_mps_position_embeddings():
         mod.build_2d_sinusoidal_position_embedding = shim
 
 
+def _iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
 def to_pipeline_detections(boxes, scores, labels, label_map, out_h, out_w,
-                           score_threshold=DEFAULT_THRESHOLD, max_detections=100):
+                           score_threshold=DEFAULT_THRESHOLD, max_detections=100,
+                           duplicate_iou=DUPLICATE_IOU):
     """
     Pure post-processing step (unit-tested without model weights).
 
     boxes  : [N, 4] (x1, y1, x2, y2) already scaled to the (out_h, out_w) frame
     labels : [N] detector label ids; label_map: detector id -> pipeline class id
     Returns detection dicts sorted by confidence, boxes clipped to the frame.
+
+    Duplicates are removed: transformers' DETR post-processing takes the top
+    (query, class) pairs, so one query can come back as both 'car' and
+    'truck' with the same box (on 394 of vid1's 422 frames). A box that
+    overlaps a higher-scoring box of the same CLASS_GROUP above duplicate_iou
+    is dropped.
     """
     boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
     scores = np.asarray(scores, dtype=np.float64).reshape(-1)
@@ -98,10 +119,14 @@ def to_pipeline_detections(boxes, scores, labels, label_map, out_h, out_w,
         y1, y2 = float(np.clip(y1, 0, out_h)), float(np.clip(y2, 0, out_h))
         if x2 - x1 < 1 or y2 - y1 < 1:
             continue
+        name = DET_CLASS_NAMES[cls]
+        if any(CLASS_GROUP.get(d['class_name']) == CLASS_GROUP.get(name)
+               and _iou(d['box'], (x1, y1, x2, y2)) > duplicate_iou for d in dets):
+            continue
         dets.append({
             'box': [x1, y1, x2, y2],
             'class_id': cls,
-            'class_name': DET_CLASS_NAMES[cls],
+            'class_name': name,
             'confidence': float(scores[i]),
         })
         if len(dets) >= max_detections:

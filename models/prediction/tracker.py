@@ -1,157 +1,442 @@
+"""
+Multi-object tracker for a moving dashcam.
+
+Association follows ByteTrack (Zhang et al., ECCV 2022): match confident
+detections first, then use the low-confidence ones only to keep existing
+tracks alive through blur and partial occlusion, and confirm a new track
+only when it is seen twice. Matching is greedy on IoU against each track's
+Kalman-predicted box, within compatible classes (a car can become a truck,
+never a person). The IoU is "buffered" (C-BIoU, Yang et al., WACV 2023):
+both boxes are enlarged by 30% and to at least 12 px first. Distant cars are
+~5 px tall in the 256x512 frame, so at 6-8 processed frames per second a few
+pixels of motion left them with zero plain IoU and they never confirmed.
+
+Each track carries two constant-velocity Kalman filters:
+
+- ImageKF on the box (cx, cy, w, h and their rates, per processed frame):
+  predicts where the box will be, so matching survives the low processing
+  rate (6-8 Hz on the sample clips) and short gaps.
+- RangeKF on the ground-plane position (x, z and their rates, in metres and
+  m/s): the measurement noise is the geometry model's own 1-sigma range
+  error, so far objects, whose range is noisy, are smoothed more. It gives
+  range rate and its uncertainty directly, which is what TTC needs. The old
+  tracker used an EMA plus a line fit over 12 frames, which lagged.
+
+World frame: ego at origin, X right, Z forward, relative to the ego car, so
+"velocity" is relative velocity (negative vz = closing).
+"""
+import math
+
 import numpy as np
 
+from models.detector import CLASS_GROUP as _CLASS_GROUP
 
-class IoUTracker:
+
+def iou_matrix(a, b):
+    """Pairwise IoU of boxes a [N,4] and b [M,4] (x1, y1, x2, y2)."""
+    a = np.asarray(a, dtype=np.float64).reshape(-1, 4)
+    b = np.asarray(b, dtype=np.float64).reshape(-1, 4)
+    if len(a) == 0 or len(b) == 0:
+        return np.zeros((len(a), len(b)))
+    ix1 = np.maximum(a[:, None, 0], b[None, :, 0])
+    iy1 = np.maximum(a[:, None, 1], b[None, :, 1])
+    ix2 = np.minimum(a[:, None, 2], b[None, :, 2])
+    iy2 = np.minimum(a[:, None, 3], b[None, :, 3])
+    inter = np.clip(ix2 - ix1, 0, None) * np.clip(iy2 - iy1, 0, None)
+    area_a = (a[:, 2] - a[:, 0]) * (a[:, 3] - a[:, 1])
+    area_b = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    return inter / (area_a[:, None] + area_b[None, :] - inter + 1e-9)
+
+
+def buffered_iou_matrix(a, b, buffer=0.3, min_size=12.0):
+    """IoU after enlarging each box by `buffer` of its size and to >= min_size px."""
+    def grow(x):
+        x = np.asarray(x, dtype=np.float64).reshape(-1, 4)
+        w, h = x[:, 2] - x[:, 0], x[:, 3] - x[:, 1]
+        dx = np.maximum(buffer * w, (min_size - w) / 2).clip(0)
+        dy = np.maximum(buffer * h, (min_size - h) / 2).clip(0)
+        return np.stack([x[:, 0] - dx, x[:, 1] - dy, x[:, 2] + dx, x[:, 3] + dy], axis=1)
+    return iou_matrix(grow(a), grow(b))
+
+
+def greedy_match(score, threshold):
+    """Repeatedly take the best remaining (row, col) pair with score >= threshold."""
+    score = np.array(score, dtype=np.float64, copy=True)
+    pairs = []
+    if score.size == 0:
+        return pairs
+    while True:
+        i, j = np.unravel_index(np.argmax(score), score.shape)
+        if score[i, j] < threshold:
+            return pairs
+        pairs.append((int(i), int(j)))
+        score[i, :] = -1.0
+        score[:, j] = -1.0
+
+
+class _ConstantVelocityKF:
+    """Linear KF with state [p (d), v (d)] and a constant-velocity model."""
+
+    def __init__(self, z, pos_std, vel_std):
+        d = len(z)
+        self.d = d
+        self.x = np.concatenate([np.asarray(z, dtype=np.float64), np.zeros(d)])
+        self.P = np.diag(np.concatenate([np.square(pos_std), np.square(vel_std)]))
+
+    def _predict(self, dt, Q):
+        d = self.d
+        F = np.eye(2 * d)
+        F[:d, d:] = dt * np.eye(d)
+        self.x = F @ self.x
+        self.P = F @ self.P @ F.T + Q
+
+    def _update(self, z, R, gate=None):
+        """
+        Standard KF update; returns the normalised innovation squared (NIS).
+        With `gate` (a chi-square bound), an innovation beyond it is treated
+        as an outlier: R is inflated until the NIS sits at the gate, so the
+        measurement still counts, but only as much as a borderline one.
+        """
+        d = self.d
+        H = np.hstack([np.eye(d), np.zeros((d, d))])
+        y = np.asarray(z, dtype=np.float64) - H @ self.x
+        S = H @ self.P @ H.T + R
+        nis = float(y @ np.linalg.solve(S, y))
+        if gate is not None and nis > gate:
+            # find k with y^T (HPH^T + k R)^-1 y = gate (monotone in k: bisection)
+            HPH = S - R
+            lo, hi = 1.0, nis / gate * 4.0
+            for _ in range(30):
+                k = 0.5 * (lo + hi)
+                if float(y @ np.linalg.solve(HPH + k * R, y)) > gate:
+                    lo = k
+                else:
+                    hi = k
+            S = HPH + hi * R
+        K = self.P @ H.T @ np.linalg.inv(S)
+        self.x = self.x + K @ y
+        self.P = (np.eye(2 * d) - K @ H) @ self.P
+        return nis
+
+
+class ImageKF(_ConstantVelocityKF):
     """
-    IoU-based tracker with EMA smoothing on both pixel boxes and world positions.
+    Box state (cx, cy, w, h) per processed frame. Noise scales with box size,
+    as in DeepSORT/BoT-SORT; the velocity noise is higher than theirs because
+    we process 6-8 frames per second, not 30.
     """
+    W_POS, W_VEL, W_MEAS = 1 / 20, 1 / 40, 1 / 20
 
-    def __init__(self, iou_threshold=0.3, max_age=15):   # max_age raised 8->15
-        self.iou_threshold = iou_threshold
-        self.max_age       = max_age
-        self.tracks        = {}
-        self.next_id       = 0
-        self.frame_idx     = 0
-        self._box_alpha    = 0.60    # pixel box EMA
-        self._world_alpha  = 0.35    # world position EMA — more conservative
-        # 0.35 means only 35% of each new MiDaS depth reading is trusted.
-        # Prevents single-frame depth noise from moving a 30m car to 15m.
-
-    def reset(self):
-        self.tracks    = {}
-        self.next_id   = 0
-        self.frame_idx = 0
+    def __init__(self, box):
+        z = self.box_to_z(box)
+        s = np.array([z[2], z[3], z[2], z[3]])
+        super().__init__(z, 2 * self.W_POS * s, 10 * self.W_VEL * s)
 
     @staticmethod
-    def _iou(a, b):
-        ix1 = max(a[0], b[0]); iy1 = max(a[1], b[1])
-        ix2 = min(a[2], b[2]); iy2 = min(a[3], b[3])
-        inter = max(0.0, ix2-ix1) * max(0.0, iy2-iy1)
-        if inter == 0:
-            return 0.0
-        aa = (a[2]-a[0]) * (a[3]-a[1])
-        ab = (b[2]-b[0]) * (b[3]-b[1])
-        return inter / (aa + ab - inter + 1e-7)
+    def box_to_z(box):
+        x1, y1, x2, y2 = box
+        return np.array([(x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1], dtype=np.float64)
+
+    def predict(self, steps=1.0):
+        w, h = max(self.x[2], 1.0), max(self.x[3], 1.0)
+        s = np.array([w, h, w, h])
+        Q = np.diag(np.concatenate([np.square(self.W_POS * s), np.square(self.W_VEL * s)]))
+        self._predict(steps, Q * steps)
+        self.x[2:4] = np.maximum(self.x[2:4], 1.0)
+
+    def update(self, box):
+        z = self.box_to_z(box)
+        s = np.array([z[2], z[3], z[2], z[3]])
+        return self._update(z, np.diag(np.square(self.W_MEAS * s)))
+
+    @property
+    def box(self):
+        cx, cy, w, h = self.x[:4]
+        return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]
+
+
+class RangeKF(_ConstantVelocityKF):
+    """
+    Ground-plane state (x, z) in metres and (vx, vz) in m/s, relative to ego.
+    Process noise: white relative acceleration with std accel_std (m/s^2).
+    Measurement noise: the per-detection sigmas from the camera model.
+    """
+
+    def __init__(self, xz, sigma_xz, init_speed_std=10.0, accel_std=3.0):
+        super().__init__(xz, np.asarray(sigma_xz, dtype=np.float64), [init_speed_std] * 2)
+        self.accel_std = accel_std
+        self.n_updates = 1
+
+    def predict(self, dt):
+        q = self.accel_std ** 2
+        # Discretised white-noise acceleration, per axis
+        q11, q12, q22 = dt ** 4 / 4 * q, dt ** 3 / 2 * q, dt ** 2 * q
+        Q = np.zeros((4, 4))
+        Q[0, 0] = Q[1, 1] = q11
+        Q[0, 2] = Q[2, 0] = Q[1, 3] = Q[3, 1] = q12
+        Q[2, 2] = Q[3, 3] = q22
+        self._predict(dt, Q)
+
+    GATE = 13.8          # chi-square, 2 dof, 99.9%
+
+    def update(self, xz, sigma_xz):
+        """Returns the raw NIS (before outlier down-weighting), for diagnostics."""
+        self.n_updates += 1
+        return self._update(xz, np.diag(np.square(sigma_xz)), gate=self.GATE)
+
+
+class Track:
+    def __init__(self, det, frame_idx, range_noise_scale, accel_std, nis_log):
+        self.track_id = None               # assigned when confirmed
+        self.kf = ImageKF(det['box'])
+        self.class_votes = {}
+        self.score = det.get('confidence', 1.0)
+        self.hits = 1
+        self.last_seen = frame_idx
+        self.confirmed = False
+        self.det = det
+        self.range_kf = None
+        self.range_noise_scale = range_noise_scale
+        self.accel_std = accel_std
+        self.nis_log = nis_log
+        self.history = []
+        self._vote(det)
+        self._update_range(det)
+
+    @property
+    def group(self):
+        return _CLASS_GROUP.get(self.class_name, self.class_name)
+
+    @property
+    def class_name(self):
+        return max(self.class_votes.items(), key=lambda kv: kv[1][0])[0]
+
+    @property
+    def class_id(self):
+        return self.class_votes[self.class_name][1]
+
+    def _vote(self, det):
+        n, cid = self.class_votes.get(det['class_name'], (0.0, det['class_id']))
+        self.class_votes[det['class_name']] = (n + det.get('confidence', 1.0), cid)
+
+    def _measurement(self, det):
+        if not det.get('range_valid', False) or 'world_z' not in det:
+            return None
+        sz = det.get('range_sigma', 0.05 * det['world_z']) * self.range_noise_scale
+        sx = det.get('lateral_sigma', 0.02 * det['world_z']) * self.range_noise_scale
+        return (np.array([det['world_x'], det['world_z']]),
+                np.array([max(sx, 0.05), max(sz, 0.05)]))
+
+    def _update_range(self, det):
+        m = self._measurement(det)
+        if m is None:
+            return
+        if self.range_kf is None:
+            self.range_kf = RangeKF(m[0], m[1], accel_std=self.accel_std)
+        else:
+            self.nis_log.append(self.range_kf.update(*m))
+
+    def predict(self, frame_dt):
+        self.kf.predict(1.0)
+        if self.range_kf is not None:
+            self.range_kf.predict(frame_dt)
+
+    def update(self, det, frame_idx):
+        self.kf.update(det['box'])
+        self._vote(det)
+        self._update_range(det)
+        self.score = det.get('confidence', 1.0)
+        self.hits += 1
+        self.last_seen = frame_idx
+        self.det = det
+
+
+class Tracker:
+    """
+    ByteTrack-style tracker. Call reset(frame_dt) per video, then update()
+    once per processed frame with ALL detections down to low_thresh; it
+    returns the confirmed tracks matched in this frame, as detection dicts
+    with 'track_id', a Kalman-smoothed integer 'box', a majority-vote class,
+    filtered 'world_x'/'world_z', and 'velocity'/'velocity_sigma' (m/s).
+    """
+
+    def __init__(self, high_thresh=0.5, low_thresh=0.1, new_track_thresh=0.6,
+                 match_iou=0.2, low_match_iou=0.4, max_lost_s=1.5, frame_dt=1 / 30,
+                 range_noise_scale=1.0, accel_std=3.0, match_buffer=0.3, match_min_px=12.0):
+        self.high_thresh = high_thresh
+        self.low_thresh = low_thresh
+        self.new_track_thresh = new_track_thresh
+        self.match_iou = match_iou
+        self.low_match_iou = low_match_iou
+        self.max_lost_s = max_lost_s
+        self.range_noise_scale = range_noise_scale
+        self.accel_std = accel_std
+        self.match_buffer = match_buffer
+        self.match_min_px = match_min_px
+        self.reset(frame_dt)
+
+    def reset(self, frame_dt=None):
+        if frame_dt is not None:
+            self.frame_dt = float(frame_dt)
+        self.tracks = []            # confirmed and tentative, alive or recently lost
+        self.nis_log = []           # range-KF normalised innovations, for tuning
+        self.next_id = 0
+        self.frame_idx = 0
+
+    @property
+    def max_lost_frames(self):
+        return max(1, int(round(self.max_lost_s / self.frame_dt)))
+
+    def _associate(self, tracks, dets, iou_thresh):
+        if not tracks or not dets:
+            return [], list(range(len(tracks))), list(range(len(dets)))
+        iou = buffered_iou_matrix([t.kf.box for t in tracks], [d['box'] for d in dets],
+                                  self.match_buffer, self.match_min_px)
+        for i, t in enumerate(tracks):
+            for j, d in enumerate(dets):
+                if _CLASS_GROUP.get(d['class_name'], d['class_name']) != t.group:
+                    iou[i, j] = 0.0
+        pairs = greedy_match(iou, iou_thresh)
+        mt = {i for i, _ in pairs}
+        md = {j for _, j in pairs}
+        return (pairs, [i for i in range(len(tracks)) if i not in mt],
+                [j for j in range(len(dets)) if j not in md])
 
     def update(self, detections):
         self.frame_idx += 1
-        active = list(self.tracks.keys())
+        first_frame = self.frame_idx == 1
+        for t in self.tracks:
+            t.predict(self.frame_dt)
 
-        if not active or not detections:
-            result = []
-            for det in detections:
-                tid = self._new_track(det)
-                result.append({**det, 'track_id': tid})
-            self._expire()
-            return result
+        dets = [d for d in detections if d.get('confidence', 1.0) >= self.low_thresh]
+        high = [d for d in dets if d.get('confidence', 1.0) >= self.high_thresh]
+        low = [d for d in dets if d.get('confidence', 1.0) < self.high_thresh]
+        confirmed = [t for t in self.tracks if t.confirmed]
+        tentative = [t for t in self.tracks if not t.confirmed]
 
-        iou_mat = np.array([
-            [self._iou(det['box'], self.tracks[tid]['last_box'])
-             for tid in active]
-            for det in detections
-        ], dtype=np.float32)
+        # 1. confident detections vs confirmed tracks (alive or lost)
+        pairs, un_t, un_d = self._associate(confirmed, high, self.match_iou)
+        for i, j in pairs:
+            confirmed[i].update(high[j], self.frame_idx)
+        high_left = [high[j] for j in un_d]
 
-        matched_d, matched_t = set(), set()
-        matches = []
-        work = iou_mat.copy()
-        while True:
-            best = work.max()
-            if best < self.iou_threshold:
-                break
-            di, ti = np.unravel_index(work.argmax(), work.shape)
-            matches.append((di, ti))
-            matched_d.add(di); matched_t.add(ti)
-            work[di, :] = -1; work[:, ti] = -1
+        # 2. low-confidence detections keep alive tracks seen last frame
+        alive = [confirmed[i] for i in un_t if confirmed[i].last_seen == self.frame_idx - 1]
+        pairs, _, _ = self._associate(alive, low, self.low_match_iou)
+        for i, j in pairs:
+            alive[i].update(low[j], self.frame_idx)
 
-        result = []
-        for di, ti in matches:
-            det = detections[di]
-            tid = active[ti]
-            self._update_track(tid, det)
-            result.append({**det, 'track_id': tid})
+        # 3. remaining confident detections vs tentative tracks (seen once)
+        pairs, un_t, un_d = self._associate(tentative, high_left, self.match_iou)
+        for i, j in pairs:
+            t = tentative[i]
+            t.update(high_left[j], self.frame_idx)
+            t.confirmed = True
+            t.track_id = self._new_id()
+        dead = {id(tentative[i]) for i in un_t}
 
-        for i, det in enumerate(detections):
-            if i not in matched_d:
-                tid = self._new_track(det)
-                result.append({**det, 'track_id': tid})
+        # 4. new tracks from what is left
+        for j in un_d:
+            d = high_left[j]
+            if d.get('confidence', 1.0) < self.new_track_thresh:
+                continue
+            t = Track(d, self.frame_idx, self.range_noise_scale, self.accel_std, self.nis_log)
+            if first_frame:
+                t.confirmed = True
+                t.track_id = self._new_id()
+            self.tracks.append(t)
 
-        self._expire()
-        return result
+        self.tracks = [t for t in self.tracks if id(t) not in dead
+                       and self.frame_idx - t.last_seen <= self.max_lost_frames]
 
-    def get_history(self, track_id, max_len=20):
-        if track_id not in self.tracks:
-            return []
-        return self.tracks[track_id]['history'][-max_len:]
+        out = []
+        for t in self.tracks:
+            if not (t.confirmed and t.last_seen == self.frame_idx):
+                continue
+            out.append(self._output(t))
+        return out
 
-    def get_velocity(self, track_id, dt=1.0):
-        """
-        Forward-axis velocity relative to ego, from a least-squares line fit
-        over the last <=12 smoothed positions. dt = seconds between processed
-        frames, so the result is in m/s when dt is given (m/frame if dt=1).
-        Negative = the object is getting closer.
-        """
-        if track_id not in self.tracks:
-            return 0.0
-        history = self.tracks[track_id]['history']
-        if len(history) < 8:
-            return 0.0
-        recent_z = np.array([pos[1] for pos in history[-12:]], dtype=np.float64)
-        slope = np.polyfit(np.arange(len(recent_z)), recent_z, 1)[0]
-        return float(slope / dt)
-
-    def _new_track(self, det):
+    def _new_id(self):
         tid = self.next_id
         self.next_id += 1
-        wx = det.get('world_x', 0.0)
-        wz = det.get('world_z', 20.0)
-        self.tracks[tid] = {
-            'last_box':  det['box'],
-            'class_id':  det['class_id'],
-            'last_seen': self.frame_idx,
-            'world_x':   wx,
-            'world_z':   wz,
-            'history':   [(wx, wz)],
-        }
         return tid
 
-    def _update_track(self, tid, det):
-        t = self.tracks[tid]
+    def _output(self, t):
+        d = dict(t.det)
+        d['track_id'] = t.track_id
+        d['box'] = [int(round(v)) for v in t.kf.box]
+        d['class_name'] = t.class_name
+        d['class_id'] = t.class_id
+        d['velocity'], d['velocity_sigma'] = 0.0, None
+        if t.range_kf is not None:
+            x, z, vx, vz = t.range_kf.x
+            d['world_x'], d['world_z'] = float(x), float(z)
+            d['range_sigma'] = float(math.sqrt(t.range_kf.P[1, 1]))
+            if t.range_kf.n_updates >= 3:
+                d['velocity'] = float(vz)
+                d['velocity_sigma'] = float(math.sqrt(t.range_kf.P[3, 3]))
+            t.history.append((float(x), float(z)))
+            t.history = t.history[-30:]
+        return d
 
-        # ── Pixel box EMA ──────────────────────────────────────────────
-        a        = self._box_alpha
-        old_box  = t['last_box']
-        new_box  = det['box']
-        smoothed = [int(round(a * n + (1-a) * o))
-                    for n, o in zip(new_box, old_box)]
-        det['box']    = smoothed
-        t['last_box'] = smoothed
+    def apply_camera_change(self, f_px, height_old, horizon_old, height_new, horizon_new):
+        """
+        Re-express every track's range state after the camera height or
+        horizon estimate changed, so a calibration update is not read as motion.
 
-        # ── World position EMA ─────────────────────────────────────────
-        # Smooth the MiDaS-derived world position.
-        # alpha=0.35 is deliberately conservative: we trust the new depth
-        # only 35% and rely 65% on the accumulated history.
-        # This prevents a single noisy frame from jumping the car 15 metres.
-        wa  = self._world_alpha
-        new_wx = det.get('world_x', t['world_x'])
-        new_wz = det.get('world_z', t['world_z'])
+        A track at range Z was measured from a box bottom y2 with
+        y2 - v_old = f c_old / Z, so under the new calibration it is at
+        Z' = c_new / (c_old / Z - (v_new - v_old) / f). Lateral position scales
+        by Z' / Z. Velocities and covariances go through the Jacobian.
+        """
+        if height_old == height_new and horizon_old == horizon_new:
+            return
+        dv = (horizon_new - horizon_old) / f_px
+        for t in self.tracks:
+            kf = t.range_kf
+            if kf is None:
+                continue
+            x, z, vx, vz = kf.x
+            denom = height_old / max(z, 1e-3) - dv
+            if denom <= 1e-6:              # would now sit above the horizon: leave it
+                continue
+            z_new = height_new / denom
+            s = z_new / z                  # dX'/dX
+            jz = (height_old / height_new) * s * s   # dZ'/dZ
+            J = np.diag([s, jz, s, jz])
+            kf.x = np.array([x * s, z_new, vx * s, vz * jz])
+            kf.P = J @ kf.P @ J.T
+            t.history = [(hx * s, hz * s) for hx, hz in t.history]
 
-        smooth_wx = wa * new_wx + (1.0 - wa) * t['world_x']
-        smooth_wz = wa * new_wz + (1.0 - wa) * t['world_z']
+    # ── Accessors used by the trajectory predictor and tests ───────────────
+    def _by_id(self, track_id):
+        for t in self.tracks:
+            if t.track_id == track_id:
+                return t
+        return None
 
-        t['world_x'] = smooth_wx
-        t['world_z'] = smooth_wz
+    def get_history(self, track_id, max_len=20):
+        t = self._by_id(track_id)
+        return [] if t is None else t.history[-max_len:]
 
-        # Push smoothed values back so the rest of the pipeline uses them
-        det['world_x'] = smooth_wx
-        det['world_z'] = smooth_wz
+    def get_state(self, track_id):
+        """(position [x, z], velocity [vx, vz], velocity covariance 2x2) or None."""
+        t = self._by_id(track_id)
+        if t is None or t.range_kf is None or t.range_kf.n_updates < 3:
+            return None
+        kf = t.range_kf
+        return kf.x[:2].copy(), kf.x[2:].copy(), kf.P[2:, 2:].copy()
 
-        t['last_seen'] = self.frame_idx
-        t['history'].append((smooth_wx, smooth_wz))
-        if len(t['history']) > 30:
-            t['history'] = t['history'][-30:]
+    def get_velocity(self, track_id, dt=None):
+        """Forward relative velocity in m/s (negative = closing); dt is unused."""
+        s = self.get_state(track_id)
+        return 0.0 if s is None else float(s[1][1])
 
-    def _expire(self):
-        dead = [tid for tid, t in self.tracks.items()
-                if self.frame_idx - t['last_seen'] > self.max_age]
-        for tid in dead:
-            del self.tracks[tid]
+    def range_nis(self):
+        """
+        Normalised innovation squared of every range update this video. For a
+        consistent filter its mean is 2 (a 2-D measurement): much higher means
+        the measurement noise is understated, much lower means overstated.
+        """
+        return list(self.nis_log)
+

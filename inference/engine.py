@@ -10,13 +10,15 @@ from torchvision.ops import nms
 from models.neuraldrive          import NeuralDrive
 from models.depth_module         import DepthModule
 from models.bev.clean_bev        import CleanBEVRenderer
-from models.geometry             import compute_crop, CameraModel, HorizonEstimator
+from models.geometry             import (compute_crop, CameraModel, HorizonEstimator,
+                                        MAX_RANGE_M, box_edge_sigma_px)
 from models.detector             import Detector, DEFAULT_DETECTOR, is_ego_vehicle
-from models.prediction.tracker   import IoUTracker
+from models.prediction.tracker   import Tracker
 from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
+from visualization.colors        import RISK_LOW_THRESH, RISK_HIGH_THRESH
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -167,8 +169,26 @@ def _compute_risk(uncertainty, detections):
     return min(100.0, max(0.0, score))
 
 
+IN_PATH_HALF_WIDTH_M = 1.8   # half of a 3.6 m lane: the object's centre is in the ego lane
+
+
+def _in_path(det):
+    """True if the object sits in the ego lane and has a valid ground-plane range."""
+    return (bool(det.get('range_valid', False))
+            and abs(det.get('world_x', math.inf)) < IN_PATH_HALF_WIDTH_M
+            and det.get('world_z', math.inf) < MAX_RANGE_M)
+
+
 def _get_scene_summary(detections, seg_map, risk_score):
-    """One-sentence human-readable description of the current scene."""
+    """
+    One-line description of the frame: object counts, the lead object in the
+    ego lane (range, and TTC when it is closing), and the risk tier.
+
+    The tier comes only from risk_score, with the same cut-offs as the on-screen
+    badge, so the text can never disagree with the badge. (It used to label the
+    nearest object anywhere, e.g. a parked car at the kerb, as "DANGER" while
+    the score said "LOW RISK".)
+    """
     vehicles = sum(1 for d in detections
                    if d.get('class_name') in ('car', 'truck', 'bus', 'motorcycle'))
     people   = sum(1 for d in detections if d.get('class_name') == 'person')
@@ -182,27 +202,33 @@ def _get_scene_summary(detections, seg_map, risk_score):
         if people:
             parts.append(f"{people} pedestrian{'s' if people > 1 else ''}")
 
-    fwd = [d for d in detections if 2.0 < d.get('world_z', 999) < 60]
-    if fwd:
-        nearest = min(fwd, key=lambda d: d['world_z'])
-        nz      = nearest['world_z']
-        label   = "safe" if nz > 20 else "caution" if nz > 10 else "DANGER"
-        parts.append(f"nearest {nz:.0f} m [{label}]")
+    ahead = [d for d in detections if _in_path(d)]
+    if ahead:
+        lead = min(ahead, key=lambda d: d['world_z'])
+        text = f"{lead.get('class_name', 'object')} ahead at {lead['world_z']:.0f} m"
+        if lead.get('ttc_s') is not None:
+            text += f", TTC {lead['ttc_s']:.1f} s"
+        parts.append(text)
+    elif detections:
+        parts.append("nothing in the ego lane")
 
-    risk_str = "LOW RISK" if risk_score < 25 else "CAUTION" if risk_score < 55 else "HIGH RISK"
+    risk_str = ("LOW RISK" if risk_score < RISK_LOW_THRESH
+                else "CAUTION" if risk_score < RISK_HIGH_THRESH else "HIGH RISK")
     return "  ·  ".join(parts) + f"  ·  {risk_str}"
 
 
 class DriveEngine:
 
     def __init__(self, checkpoint_path=None, device=None, hfov_deg=90.0, cam_height_m=1.35,
-                 mc_dropout=False, detector='dfine'):
+                 mc_dropout=False, detector='dfine', fit_cam_height=True):
         """
         hfov_deg     : horizontal field of view of the source video (uncalibrated
                        prior; ~50-65 deg for phones/Cityscapes, 90-120 for dashcams)
-        cam_height_m : camera height above the road (car dashcam ~1.2-1.5 m)
-        Both only affect metric range (Z scales with f * h); ordering, TTC and
-        horizon estimation do not depend on them.
+        cam_height_m : camera height above the road (car dashcam ~1.2-1.5 m); a
+                       prior only, unless fit_cam_height=False
+        fit_cam_height: estimate the camera height online together with the
+                       horizon (models/geometry.HorizonEstimator). Then only
+                       hfov_deg sets the range scale, as a constant factor.
         mc_dropout   : False (default) -> uncertainty panel = predictive entropy
                        of the SegFormer segmentation that is actually displayed.
                        True -> legacy MC-dropout of the custom model's seg head
@@ -215,6 +241,7 @@ class DriveEngine:
         self.mc_dropout   = mc_dropout
         self.hfov_deg     = hfov_deg
         self.cam_height_m = cam_height_m
+        self.fit_cam_height = fit_cam_height
 
         if device is None:
             if torch.backends.mps.is_available():
@@ -246,7 +273,7 @@ class DriveEngine:
             self.model.eval()
 
         self.depth   = DepthModule(device=device)
-        self.tracker = IoUTracker(iou_threshold=0.3, max_age=8)
+        self.tracker = Tracker(new_track_thresh=0.5)   # ByteTrack-style + Kalman, see tracker.py
         self.traj    = TrajectoryPredictor(n_hypotheses=5, n_future_steps=12, dt=0.5)
         self.bev_renderer = CleanBEVRenderer()
         self.mc      = MCDropout(self.model, T=10) if mc_dropout else None
@@ -267,15 +294,15 @@ class DriveEngine:
 
     def reset(self, frame_dt=None):
         """Clear all per-video state. frame_dt = stride / source_fps."""
-        self.tracker.reset()
+        if frame_dt is not None:
+            self.frame_dt = float(frame_dt)
+        self.tracker.reset(frame_dt=self.frame_dt)
         self.frame_idx         = 0
         self._seg_ema          = None
         self._depth_ema        = None
         self._last_uncertainty = None
         self.camera            = None
         self.horizon           = None
-        if frame_dt is not None:
-            self.frame_dt = float(frame_dt)
         self.bev_renderer.reset()
 
     @torch.no_grad()
@@ -302,7 +329,10 @@ class DriveEngine:
         else:
             # Full-resolution crop: small, distant objects need those pixels.
             src_crop = rgb_frame[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
-            raw_dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W))
+            # Down to the tracker's low threshold: low-confidence boxes only
+            # keep existing tracks alive, they never start one.
+            raw_dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W),
+                                            score_threshold=self.tracker.low_thresh)
         raw_dets = [d for d in raw_dets if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
         new_depth = self.depth.predict(resized)
 
@@ -322,26 +352,38 @@ class DriveEngine:
         # ── Metric range from ground-plane geometry ─────────────────────────
         if self.camera is None:
             self.camera  = CameraModel.from_prior(crop, self.hfov_deg, self.cam_height_m)
-            self.horizon = HorizonEstimator(self.camera.horizon_v, self.cam_height_m)
-        self.camera.horizon_v = self.horizon.update(raw_dets)
+            # Joint fit of horizon and camera height from car boxes: without it a
+            # wrong height prior biases range differently at each distance.
+            self.horizon = HorizonEstimator(self.camera.horizon_v, self.cam_height_m,
+                                            fit_height=self.fit_cam_height)
+        confident = [d for d in raw_dets if d['confidence'] >= self.tracker.high_thresh]
+        height_old, horizon_old = self.camera.height_m, self.camera.horizon_v
+        self.camera.horizon_v = self.horizon.update(confident)
+        self.camera.height_m  = self.horizon.height_m
+        # Tracks hold ranges under the old calibration: convert, don't read it as motion
+        self.tracker.apply_camera_change(self.camera.fy, height_old, horizon_old,
+                                         self.camera.height_m, self.camera.horizon_v)
 
         for det in raw_dets:
             wx, wz, sz, ok = self.camera.box_to_world(det['box'])
-            det['world_x']     = wx
-            det['world_z']     = wz
-            det['range_sigma'] = sz      # 1-sigma range error (m), grows ~ Z^2
-            det['range_valid'] = ok      # False if box bottom is above the horizon
-            # Range used the float box; renderers and the tracker want ints.
-            det['box'] = [int(round(v)) for v in det['box']]
+            det['world_x']       = wx
+            det['world_z']       = wz
+            det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2
+            det['lateral_sigma'] = self.camera.lateral_sigma(
+                wx, wz, sz, sigma_u_px=box_edge_sigma_px(det['box']))
+            det['range_valid']   = ok    # False if box bottom is above the horizon
 
+        # Confirmed tracks seen this frame. The tracker replaces box (Kalman-
+        # smoothed, ints), class (majority vote) and world_x/world_z/range_sigma
+        # (range Kalman filter), and adds velocity/velocity_sigma in m/s
+        # relative to ego (negative = closing).
         tracked = self.tracker.update(raw_dets)
 
         for det in tracked:
-            # m/s along the forward axis, relative to ego (negative = closing)
-            v = self.tracker.get_velocity(det['track_id'], dt=self.frame_dt)
-            det['velocity'] = v
-            closing = -v
-            det['ttc_s'] = (det['world_z'] / closing) if closing > 0.5 else None
+            closing, sv = -det['velocity'], det['velocity_sigma']
+            # TTC only when closing is fast and clearly above the noise
+            det['ttc_s'] = (det['world_z'] / closing
+                            if sv is not None and closing > max(0.5, sv) else None)
 
         trajectories = self.traj.predict_all_tracks(tracked, self.tracker,
                                                     frame_dt=self.frame_dt)

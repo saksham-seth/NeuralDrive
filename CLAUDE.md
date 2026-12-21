@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (61 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (101 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -37,6 +37,12 @@ architecture changes. The audit, research survey and plan live in
   `results/phase0/`. Metrics live in `evaluation/metrics.py` (dataset-level
   confusion matrix; COCO AP with 101-point interpolation). Cityscapes is not
   downloaded yet (needs `leftImg8bit/`, `gtFine/`, `camera/` under `data/cityscapes`).
+- Distance: `scripts/evaluate_kitti.py --root data/kitti` -> `results/phase2/`
+  (helpers in `evaluation/kitti.py`; needs `training/{image_2,label_2,calib}`;
+  not downloaded yet). GT = distance to the nearest bottom corner of the 3D box,
+  which is what box-bottom ranging measures. Verified on synthetic KITTI:
+  oracle mode recovers it exactly.
+- Tracking proxies (no GT): `scripts/tracking_report.py` -> `results/tracking/`.
 
 ## Pipeline (per frame), `inference/engine.py::DriveEngine.process_frame`
 
@@ -46,10 +52,13 @@ architecture changes. The audit, research survey and plan live in
 2. **Detector** (`models/detector.py`): D-FINE-M `ustc-community/dfine-medium-obj2coco`
    (Apache-2.0) on the FULL-RES 2:1 crop squashed to 640x640 (it's trained
    squashed; aspect-preserving 640x1280 found fewer objects and was 1.6x
-   slower), conf 0.5, ~75 ms on MPS. COCO -> 8 pipeline classes (no 'rider').
-   Boxes come back as floats in the 256x512 frame; the engine computes range
-   from the float box, then rounds `det['box']` to ints (the tracker and cv2
-   need ints). `is_ego_vehicle` drops the hood box (bottom 5%, >=60% wide,
+   slower), ~75 ms on MPS. The engine asks for scores down to the tracker's
+   low threshold (0.1); only >= 0.5 starts tracks or votes for the horizon.
+   COCO -> 8 pipeline classes (no 'rider'). `to_pipeline_detections` drops
+   same-`CLASS_GROUP` duplicates at IoU > 0.7: HF post-processing returns one
+   DETR query as both 'car' and 'truck' (32% of raw boxes on the clips).
+   Boxes come back as floats in the 256x512 frame; range uses the float box,
+   the tracker outputs int boxes. `is_ego_vehicle` drops the hood box (bottom 5%, >=60% wide,
    centred), which D-FINE labels 'car' at 0.9+. MPS needs
    `_patch_mps_position_embeddings` (transformers builds pos-embeds in float64).
    `DriveEngine(detector='fcos')` restores the legacy custom FCOS head; the
@@ -60,20 +69,39 @@ architecture changes. The audit, research survey and plan live in
    EMA 0.35. **Visualisation only. Never use it for metric distance.**
 5. **Metric range** (`models/geometry.py`): ground-plane model
    `Z = f*h/(y2 - v_horizon)` from each box bottom; lateral `X = (u-cx)Z/f`;
-   1-sigma error `Z^2*sigma_v/(f*h)`. Camera prior: HFOV 90 deg, height 1.35 m
-   (`DriveEngine(hfov_deg, cam_height_m)`). Horizon is self-calibrated online
-   from car box *heights* (`HorizonEstimator`).
-6. `IoUTracker` (greedy IoU, box EMA 0.6, world EMA 0.35) -> velocity via
-   line fit over last <=12 positions, in **m/s** (`dt = engine.frame_dt`).
-   TTC = Z / closing speed when closing > 0.5 m/s.
-7. `TrajectoryPredictor`: constant velocity in the ego frame, K=5 (hyp 0
-   deterministic), 12 steps x 0.5 s.
+   1-sigma error `Z^2*sigma_v/(f*h)` with `sigma_v = box_edge_sigma_px(box)`
+   (0.5 px + 4% of box height, fitted for filter consistency on vid1/vid3).
+   `HorizonEstimator(fit_height=True)` (engine default, `fit_cam_height`)
+   fits `y2 = v_h + c * h/H_car` with Theil-Sen over the last 200 car boxes:
+   intercept = horizon, slope = camera height. Horizon-only (fixed height)
+   gives DISTANCE-DEPENDENT bias when the height prior is wrong (synthetic
+   KITTI: -14% near, +9% far); the joint fit leaves only the FOV prior
+   (HFOV 90 deg) as a constant scale. Needs 30 votes with spread in box
+   height; falls back to horizon-only until then. Votes may sit anywhere in
+   the top 3/4 of the frame (vid2's horizon is at row ~35).
+6. `Tracker` (`models/prediction/tracker.py`): ByteTrack-style. Stage 1
+   confident dets (>= 0.5) vs confirmed tracks; stage 2 low dets (0.1-0.5)
+   keep alive tracks; stage 3 confirms tentative tracks (a new track is shown
+   from its 2nd sighting, except on frame 1). Greedy matching on buffered IoU
+   (C-BIoU: +30%, min 12 px) against Kalman-predicted boxes, gated by
+   `CLASS_GROUP`; class = confidence-weighted majority vote. Lost tracks live
+   `max_lost_s=1.5`. Per track a `RangeKF` (x, z, vx, vz; accel std 3 m/s^2;
+   R from range/lateral sigma; outliers past chi2 13.8 down-weighted) gives
+   `velocity` and `velocity_sigma` after 3 range updates. When the camera
+   height/horizon estimate changes, `apply_camera_change` re-expresses all
+   track states (otherwise it reads as motion). TTC = Z / closing when
+   closing > max(0.5 m/s, velocity_sigma).
+7. `TrajectoryPredictor.predict_from_state`: constant velocity from each
+   track's Kalman state; hypotheses 1..K-1 sample velocity from its
+   covariance (seeded per track id, so they don't flicker). 12 steps x 0.5 s.
 8. Uncertainty panel: normalised predictive entropy of the displayed SegFormer
    EMA probabilities (fixed 0-1 scale). `DriveEngine(mc_dropout=True)` restores
    the legacy MC-dropout of the custom seg head (a different model; ablation
    only). `result['uncertainty_source']` says which one is in use.
 9. Heuristics: `_compute_risk` (called with uncertainty=None; range and count
-   rules only) and `_get_scene_summary` (text). The scene-type tag and the
+   rules only) and `_get_scene_summary` (text: counts, the lead object in the
+   ego lane `|x| < 1.8 m` with TTC, and a risk word from the SAME thresholds
+   as the badge, `visualization/colors.RISK_*_THRESH`). The scene-type tag and the
    "lane status" (road-mask centroid) were REMOVED on 2026-12-21 as unvalidated;
    don't reintroduce rule-based labels without ground truth to test them on.
 10. `CleanBEVRenderer`: road corridor from seg via the same camera model, EMA
@@ -92,9 +120,11 @@ writes output with linear cross-fades between processed frames.
   0.25 m/px, ego at row 384 (`models/bev/clean_bev.py`).
 - Per-video state lives in the engine (`camera`, `horizon`, EMAs, tracker).
   `engine.reset(frame_dt=...)` must be called per video; the Gradio app shares
-  one engine across users, so concurrent requests would corrupt state.
+  one engine across users, so `demo/app.py` runs one request at a time
+  (`concurrency_limit=1` on the button plus `_engine_lock`).
 - Detection dict keys: `box, class_id, class_name, confidence, track_id,
-  world_x, world_z, range_sigma, range_valid, velocity (m/s, - = closing), ttc_s`.
+  world_x, world_z, range_sigma, lateral_sigma, range_valid,
+  velocity (m/s, - = closing), velocity_sigma (None until 3 updates), ttc_s`.
 
 ## Layout
 
@@ -115,9 +145,12 @@ writes output with linear cross-fades between processed frames.
   pytest does this via `pythonpath`, `demo/app.py` appends it, and Docker sets
   `PYTHONPATH`. `worker.py` and `demo_storage.py` duplicate the save logic.
   Migration 002 dropped `scene_type`/`lane_status` and `LANE_DRIFT`.
-- `tests/` is pytest (61 tests: `test_geometry`, `test_metrics`,
-  `test_detector`, plus `test_api` and `test_event_detector` for the platform). `scripts/test_*.py` are manual
-  smoke scripts.
+- `evaluation/`: `metrics.py` (mIoU, COCO AP), `kitti.py` (label/calib
+  parsing, nearest-corner GT, crop mapping, range-error summary).
+- `tests/` is pytest (101 tests: `test_geometry`, `test_metrics`,
+  `test_detector`, `test_tracker`, `test_kitti`, `test_engine_helpers`, plus
+  `test_api` and `test_event_detector` for the platform). `scripts/test_*.py`
+  are manual smoke scripts.
 - Empty placeholder files: `scripts/{export_onnx,run_inference}.py`.
 
 ## Gotchas
@@ -130,6 +163,12 @@ writes output with linear cross-fades between processed frames.
   boxes, written as full-res instance masks, gives AP50 = 100, so the GT and
   prediction frames line up.
 - `scripts/test_final.py` asserts `bev_grid` shape, but `bev_grid` is None.
+- Tracker tuning was done by replaying cached detections (all frames of the
+  three clips at score >= 0.1) through geometry + tracker; the proxies are in
+  `scripts/tracking_report.py`. vid2's near range breaks the model (the hood
+  hides close cars' wheels: NIS ~100 under 20 m); don't tune noise on it.
+- The on-screen range sigma covers box noise only, not camera-prior error
+  (on synthetic KITTI with the FOV prior, 1-sigma coverage is ~1%).
 - Big binaries are committed to git (clips 95 MB, checkpoint 57 MB).
 - Sample clips: vid1 3840x2160@30, vid2 1920x1080@23.98, vid3 1920x1080@29.97
   (vid2/vid3 show the ego hood: the detector's ego filter drops its box, but

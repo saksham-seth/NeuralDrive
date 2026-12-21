@@ -50,6 +50,21 @@ def test_degenerate_boxes_dropped_and_max_detections():
     assert all(d['box'][2] - d['box'][0] >= 1 for d in dets)
 
 
+def test_same_object_with_two_labels_is_kept_once():
+    """One DETR query returned as car (0.8) and truck (0.6) with the same box."""
+    box = [100, 100, 160, 140]
+    dets = to_pipeline_detections([box, box, [300, 100, 340, 140]], [0.6, 0.8, 0.7],
+                                  [7, 2, 7], LABEL_MAP, 256, 512)
+    assert [(d['class_name'], d['confidence']) for d in dets] == [('car', 0.8), ('truck', 0.7)]
+
+
+def test_overlapping_person_and_car_are_both_kept():
+    """Different groups never suppress each other (a person beside a car)."""
+    dets = to_pipeline_detections([[100, 100, 160, 140], [102, 100, 160, 140]], [0.9, 0.8],
+                                  [2, 0], LABEL_MAP, 256, 512)
+    assert len(dets) == 2
+
+
 @pytest.mark.parametrize("box", [
     [0.5, 177.2, 511.6, 253.5],      # vid3 hood as D-FINE returned it (2.5 px short of the edge)
     [0.2, 126.3, 511.6, 254.9],      # vid2 hood
