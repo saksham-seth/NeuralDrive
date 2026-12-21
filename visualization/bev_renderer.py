@@ -162,7 +162,7 @@ def add_trajectories(canvas, trajectories, bev):
 
     return canvas
 
-def render_bev_frame(seg_map, detections, trajectories):
+def render_bev_frame(seg_map, detections, trajectories, camera=None):
     """
     Render the clean radar-style BEV frame.
 
@@ -172,4 +172,4 @@ def render_bev_frame(seg_map, detections, trajectories):
 
     Returns: (480, 480, 3) uint8 RGB image.
     """
-    return _renderer.render(seg_map, detections, trajectories)
+    return _renderer.render(seg_map, detections, trajectories, camera=camera)

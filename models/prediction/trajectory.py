@@ -19,7 +19,7 @@ class TrajectoryPredictor:
         self.T  = n_future_steps
         self.dt = dt
 
-    def predict(self, position_history):
+    def predict(self, position_history, frame_dt=None):
         """
         Predict K possible future trajectories.
 
@@ -43,15 +43,16 @@ class TrajectoryPredictor:
         # We use up to the last 5 positions to smooth out jitter
         recent = np.array(position_history[-5:], dtype=np.float32)
 
-        # Velocity = displacement per second
-        # position_history is sampled at roughly video frame rate,
-        # but we scale by dt to get m/s
-        displacements = np.diff(recent, axis=0)               # [N-1, 2]
-        v_mean        = displacements.mean(axis=0) / self.dt  # mean velocity [2]
+        # Velocity = displacement per second. History is sampled once per
+        # *processed* frame (frame_dt seconds apart, = stride / fps), which is
+        # NOT the prediction step self.dt. Mixing the two was a units bug.
+        frame_dt      = frame_dt if frame_dt else self.dt
+        displacements = np.diff(recent, axis=0)                  # [N-1, 2] m/frame
+        v_mean        = displacements.mean(axis=0) / frame_dt    # m/s
 
         # Standard deviation of velocity (gives us the uncertainty spread)
         # Add a small floor (0.2 m/s) so even stationary objects have some spread
-        v_std = displacements.std(axis=0) + 0.2               # [2]
+        v_std = displacements.std(axis=0) / frame_dt + 0.2      # m/s
 
         last_pos    = recent[-1]
         trajectories = []
@@ -65,8 +66,12 @@ class TrajectoryPredictor:
             pos         = last_pos.copy()
 
             for t in range(self.T):
-                # Sample a velocity perturbation
-                noise = np.random.normal(0.0, v_std * noise_scale, size=2)
+                # Hypothesis 0 is the deterministic constant-velocity mean (the
+                # one drawn on the BEV); others are perturbed samples.
+                if k == 0:
+                    noise = np.zeros(2)
+                else:
+                    noise = np.random.normal(0.0, v_std * noise_scale, size=2)
                 vel   = v_mean + noise
 
                 # Simple forward integration: new position = old + velocity * dt
@@ -77,7 +82,7 @@ class TrajectoryPredictor:
 
         return trajectories   # list of K arrays, each (T, 2)
 
-    def predict_all_tracks(self, tracked_detections, tracker):
+    def predict_all_tracks(self, tracked_detections, tracker, frame_dt=None):
         """
         Convenience method: predict trajectories for every tracked object.
 
@@ -90,7 +95,7 @@ class TrajectoryPredictor:
         for det in tracked_detections:
             tid     = det['track_id']
             history = tracker.get_history(tid)
-            results[tid] = self.predict(history)
+            results[tid] = self.predict(history, frame_dt=frame_dt)
         return results
 
     def uncertainty_at_step(self, trajectories, step):

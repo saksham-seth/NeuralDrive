@@ -1,4 +1,4 @@
-import os, sys
+import argparse, os, sys
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -14,6 +14,11 @@ SAMPLE_CLIPS  = [
     'demo/sample_clips/vid3.mp4',
 ]
 OUTPUT_DIR    = 'demo/precomputed'
+
+_ap = argparse.ArgumentParser(description='Render the demo clips through the full pipeline.')
+_ap.add_argument('--force', action='store_true',
+                 help='overwrite existing outputs (needed after any pipeline change)')
+ARGS = _ap.parse_args()
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 DEVICE = ('mps'  if torch.backends.mps.is_available() else
@@ -30,8 +35,8 @@ for clip_path in SAMPLE_CLIPS:
     name       = os.path.splitext(os.path.basename(clip_path))[0]
     out_path   = os.path.join(OUTPUT_DIR, f'{name}_output.mp4')
 
-    if os.path.exists(out_path):
-        print(f'Already exists, skipping: {out_path}')
+    if os.path.exists(out_path) and not ARGS.force:
+        print(f'Already exists, skipping (use --force): {out_path}')
         continue
 
     print(f'\nProcessing: {clip_path}')

@@ -1,3 +1,15 @@
 __pycache__/
 .ipynb_checkpoints/
 .DS_Store
+# Local secrets and runtime state (never commit)
+.env
+*.db
+*.db-shm
+*.db-wal
+uploads/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+results/**/*_first*.json
+results/**/*_first*.md

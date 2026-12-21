@@ -99,7 +99,7 @@ def render_velocity_labels(frame, detections):
     showing noise from stationary cars as 'moving').
     """
     font = cv2.FONT_HERSHEY_SIMPLEX
-    THRESHOLD = 0.6  # world_z units per frame — empirically noise level
+    THRESHOLD = 1.5  # m/s relative closing speed; below this is mostly range noise
 
     for det in detections:
         vel = det.get('velocity', 0.0)
@@ -117,33 +117,6 @@ def render_velocity_labels(frame, detections):
         color = tuple(int(v) for v in color)
         cv2.putText(frame, text, (x1, max(y1 - 16, 8)),
                     font, 0.28, color, 1, cv2.LINE_AA)
-    return frame
-
-
-# -----------------------------------------------------------------------
-# Lane position indicator
-# -----------------------------------------------------------------------
-
-def render_lane_indicator(frame, lane_status):
-    """Small badge in the top-right showing lane alignment."""
-    if lane_status in ('NO LANE DATA', None):
-        return frame
-
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    H, W = frame.shape[:2]
-
-    color = {
-        'LANE CENTERED':  (50, 210, 50),
-        'DRIFTING LEFT':  (255, 140, 0),
-        'DRIFTING RIGHT': (255, 140, 0),
-    }.get(lane_status, (150, 150, 150))
-    rgb = tuple(int(v) for v in color)
-
-    (tw, th), _ = cv2.getTextSize(lane_status, font, 0.30, 1)
-    x = W - tw - 10
-    y = 26
-    cv2.rectangle(frame, (x - 4, y - th - 4), (x + tw + 4, y + 2), (0, 0, 0), -1)
-    cv2.putText(frame, lane_status, (x, y - 1), font, 0.30, rgb, 1, cv2.LINE_AA)
     return frame
 
 
@@ -172,34 +145,6 @@ def render_risk_badge(frame, risk_score):
     y = H - 10
     cv2.rectangle(frame, (x - 4, y - th - 6), (x + tw + 12, y + 4), (5, 5, 15), -1)
     cv2.putText(frame, text, (x + 4, y - 2), font, 0.52, color, 1, cv2.LINE_AA)
-    return frame
-
-
-# -----------------------------------------------------------------------
-# Scenario tag — top-left
-# -----------------------------------------------------------------------
-
-def detect_scenario(seg_map):
-    total    = seg_map.size
-    road     = (seg_map == 0).sum() / total
-    sky      = (seg_map == 10).sum() / total
-    persons  = (seg_map == 11).sum()
-
-    if sky < 0.04:
-        return "LOW LIGHT"
-    if road > 0.45:
-        return "HIGHWAY"
-    if persons > 400:
-        return "PEDESTRIAN ZONE"
-    return "URBAN"
-
-
-def render_scenario_tag(frame, scenario):
-    H, W = frame.shape[:2]
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    (tw, th), _ = cv2.getTextSize(scenario, font, 0.38, 1)
-    cv2.rectangle(frame, (4, 4), (tw + 14, th + 12), (10, 10, 20), -1)
-    cv2.putText(frame, scenario, (8, th + 7), font, 0.38, (200, 200, 200), 1, cv2.LINE_AA)
     return frame
 
 
@@ -245,8 +190,7 @@ def render_legend_strip(frame, seg_map):
 # -----------------------------------------------------------------------
 
 def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
-                         risk_score, lane_status=None,
-                         show_seg=True, seg_alpha=0.45):
+                         risk_score, show_seg=True, seg_alpha=0.45):
     """
     Compose the annotated camera frame.
     Controls have been removed from the public API — the frame always shows
@@ -260,12 +204,6 @@ def render_camera_frame(rgb, seg_map, detections, uncertainty_map,
     frame = render_detection_boxes(frame, detections)
     frame = render_following_distance(frame, detections)
     frame = render_velocity_labels(frame, detections)
-
-    scenario = detect_scenario(seg_map)
-    frame    = render_scenario_tag(frame, scenario)
-
-    if lane_status and lane_status != 'NO LANE DATA':
-        frame = render_lane_indicator(frame, lane_status)
 
     frame = render_legend_strip(frame, seg_map)
     frame = render_risk_badge(frame, risk_score)

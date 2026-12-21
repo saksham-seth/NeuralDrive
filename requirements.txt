@@ -1,0 +1,3 @@
+# Kept for tools that expect a requirements file (e.g. Hugging Face Spaces).
+# The source of truth is pyproject.toml.
+.[demo]

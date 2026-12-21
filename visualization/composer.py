@@ -20,6 +20,24 @@ GRID_W = CAM_W + BEV_PANEL_W      # 1280
 GRID_H = CAM_H + DEP_H            # 720
 
 
+PANEL_BG  = (12, 13, 18)
+LABEL_BAR = 40   # top strip of each image panel, holds the label
+
+
+def _fit_panel(img, w=CAM_W, h=CAM_H):
+    """
+    Resize a 2:1 model-frame image to the panel WIDTH, keeping its aspect
+    ratio, and put it below a label bar. (Stretching 512x256 to 640x360
+    distorted vertical geometry by 12.5% and hid the scene tag under the label.)
+    """
+    ih, iw = img.shape[:2]
+    new_h = min(h - LABEL_BAR, int(round(ih * w / iw)))
+    body  = cv2.resize(img, (w, new_h), interpolation=cv2.INTER_LANCZOS4)
+    panel = np.full((h, w, 3), PANEL_BG, dtype=np.uint8)
+    panel[h - new_h:, :] = body
+    return panel
+
+
 def _add_panel_label(panel, text):
     """Add a small label in the top-left corner of a panel."""
     overlay = panel.copy()
@@ -42,9 +60,8 @@ def make_combined_frame(result):
         detections     = result['detections'],
         uncertainty_map= result['uncertainty'],
         risk_score     = result['risk_score'],
-        lane_status    = result.get('lane_status'),
     )
-    cam = cv2.resize(cam, (CAM_W, CAM_H), interpolation=cv2.INTER_LANCZOS4)
+    cam = _fit_panel(cam)
     _add_panel_label(cam, "SCENE  ·  SEG  ·  DETECTION")
 
     # ── BEV panel ────────────────────────────────────────────────────────
@@ -64,13 +81,16 @@ def make_combined_frame(result):
 
     # ── Depth panel ──────────────────────────────────────────────────────
     dep = render_depth_frame(result['depth'])
-    dep = cv2.resize(dep, (CAM_W, CAM_H), interpolation=cv2.INTER_LANCZOS4)
+    dep = _fit_panel(dep)
     _add_panel_label(dep, "DEPTH  ·  WARM=CLOSE  COOL=FAR")
 
     # ── Uncertainty panel ────────────────────────────────────────────────
     unc = render_uncertainty_frame(result['uncertainty'])
-    unc = cv2.resize(unc, (UNC_W, UNC_H), interpolation=cv2.INTER_LANCZOS4)
-    _add_panel_label(unc, "EPISTEMIC UNCERTAINTY")
+    unc = _fit_panel(unc, UNC_W, UNC_H)
+    unc_label = ("SEGMENTATION ENTROPY  ·  SEGFORMER"
+                 if result.get('uncertainty_source', 'segformer_entropy') == 'segformer_entropy'
+                 else "MC-DROPOUT  ·  CUSTOM MODEL (ABLATION)")
+    _add_panel_label(unc, unc_label)
 
     # ── Assemble 2x2 grid ────────────────────────────────────────────────
     top = np.hstack([cam, bev])

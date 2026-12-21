@@ -38,17 +38,22 @@ def world_to_bev(world_x, world_z):
     return (np.clip(col, 0, BEV_W-1), np.clip(row, 0, BEV_H-1))
 
 
-def _estimate_road_corridor(seg_map):
+def _estimate_road_corridor(seg_map, camera=None):
     """
     Estimate road boundary polygon from segmentation mask (class 0 = road).
-    Uses 5th/95th percentile of road columns per row to filter noise.
-    Projects row positions to world Z with a linear model.
+    Uses 5th/95th percentile of road columns per row to filter noise, and
+    projects each image row to a forward distance with the same ground-plane
+    camera model used for vehicle ranges, so road and cars share one geometry.
     """
     H, W      = seg_map.shape
     road_mask = (seg_map == 0)
     left_pts, right_pts = [], []
 
-    for img_row in range(H - 1, int(H * 0.42), -3):
+    if camera is None:
+        return None
+    top_row = int(camera.row_for_range(55.0)) + 1   # stop ~55 m out
+
+    for img_row in range(H - 1, max(top_row, 0), -3):
         cols = np.where(road_mask[img_row, :])[0]
         if len(cols) < 30:
             continue
@@ -56,12 +61,9 @@ def _estimate_road_corridor(seg_map):
         lp = int(cols[max(0, int(len(cols) * 0.05))])
         rp = int(cols[min(len(cols)-1, int(len(cols) * 0.95))])
 
-        row_frac = (H - 1 - img_row) / (H * 0.58)
-        world_z  = 1.5 + row_frac * 48.0
-        fx       = W * 1.1
-
-        wx_l = (lp - W / 2.0) * world_z / fx
-        wx_r = (rp - W / 2.0) * world_z / fx
+        world_z = camera.range_from_row(img_row)
+        wx_l = camera.lateral(lp, world_z)
+        wx_r = camera.lateral(rp, world_z)
 
         cl, rb = world_to_bev(wx_l, world_z)
         cr, _  = world_to_bev(wx_r, world_z)
@@ -76,7 +78,7 @@ def _estimate_road_corridor(seg_map):
     return np.array(left_pts[::-1] + right_pts, dtype=np.int32)
 
 
-def _render_road_canvas(seg_map):
+def _render_road_canvas(seg_map, camera=None):
     """
     Render just the road layer — dark background + corridor polygon + dashes.
     This is the layer that gets temporally smoothed.
@@ -84,7 +86,7 @@ def _render_road_canvas(seg_map):
     canvas = np.zeros((BEV_H, BEV_W, 3), dtype=np.uint8)
     canvas[:] = BG_COLOR
 
-    poly = _estimate_road_corridor(seg_map)
+    poly = _estimate_road_corridor(seg_map, camera)
     if poly is not None and len(poly) >= 4:
         cv2.fillPoly(canvas, [poly], ROAD_COLOR)
         half = len(poly) // 2
@@ -168,10 +170,13 @@ def _draw_vehicles(canvas, detections):
         cls_name = det.get('class_name', 'car')
         cls_id   = det.get('class_id',   2)
 
+        # The BEV canvas is RGB end to end (composer stacks it into an RGB grid),
+        # so use the RGB class colour directly. Converting to BGR here made a
+        # blue car render orange.
         if cls_id < len(DET_BOX_COLORS):
-            c = DET_BOX_COLORS[cls_id]; bgr = (c[2], c[1], c[0])
+            bgr = tuple(int(v) for v in DET_BOX_COLORS[cls_id])
         else:
-            bgr = (180, 100, 50)
+            bgr = (50, 100, 180)
 
         size_m = VEHICLE_SIZES.get(cls_name, (3.5, 1.6))
         hl = max(2, int(size_m[0] / BEV_RES / 2))
@@ -215,11 +220,11 @@ class CleanBEVRenderer:
     def reset(self):
         self._road_ema = None
 
-    def render(self, seg_map, detections, trajectories):
+    def render(self, seg_map, detections, trajectories, camera=None):
         """Returns (BEV_H, BEV_W, 3) uint8 RGB BEV frame."""
 
         # Step 1: fresh road render
-        fresh_road = _render_road_canvas(seg_map)
+        fresh_road = _render_road_canvas(seg_map, camera)
 
         # Step 2: EMA smooth the road
         if self._road_ema is None:

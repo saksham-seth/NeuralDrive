@@ -20,7 +20,8 @@ def process_video(video_path, engine, max_frames=80, progress_callback=None):
     total    = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     stride   = max(1, total // max_frames)
 
-    engine.reset()
+    # Seconds between processed frames: needed to turn per-frame motion into m/s
+    engine.reset(frame_dt=stride / src_fps)
     results   = []
     frame_num = 0
     n_to_proc = min(max_frames, (total + stride - 1) // stride)

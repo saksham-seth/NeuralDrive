@@ -27,8 +27,8 @@ def _add_depth_legend(frame):
     for x in range(W):
         t   = 1.0 - x / W  # 1.0 at left (near), 0.0 at right (far)
         rgba = _TURBO(t)
-        bgr  = (int(rgba[2]*255), int(rgba[1]*255), int(rgba[0]*255))
-        cv2.line(frame, (x, bar_y), (x, H - 2), bgr, 1)
+        rgb  = (int(rgba[0]*255), int(rgba[1]*255), int(rgba[2]*255))  # frame is RGB
+        cv2.line(frame, (x, bar_y), (x, H - 2), rgb, 1)
 
     font = cv2.FONT_HERSHEY_SIMPLEX
     cv2.putText(frame, "CLOSE", (4, H - 2), font, 0.28, (255, 255, 255), 1)

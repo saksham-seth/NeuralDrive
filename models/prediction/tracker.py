@@ -83,14 +83,21 @@ class IoUTracker:
             return []
         return self.tracks[track_id]['history'][-max_len:]
 
-    def get_velocity(self, track_id):
+    def get_velocity(self, track_id, dt=1.0):
+        """
+        Forward-axis velocity relative to ego, from a least-squares line fit
+        over the last <=12 smoothed positions. dt = seconds between processed
+        frames, so the result is in m/s when dt is given (m/frame if dt=1).
+        Negative = the object is getting closer.
+        """
         if track_id not in self.tracks:
             return 0.0
         history = self.tracks[track_id]['history']
         if len(history) < 8:
             return 0.0
-        recent_z = [pos[1] for pos in history[-12:]]
-        return float(np.diff(recent_z).mean())
+        recent_z = np.array([pos[1] for pos in history[-12:]], dtype=np.float64)
+        slope = np.polyfit(np.arange(len(recent_z)), recent_z, 1)[0]
+        return float(slope / dt)
 
     def _new_track(self, det):
         tid = self.next_id

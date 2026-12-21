@@ -1,0 +1,16 @@
+# BuildKit reads this for platform/Dockerfile (context = repo root)
+.git
+.github
+**/__pycache__
+.env
+*.db
+*.db-shm
+*.db-wal
+uploads/
+checkpoints/
+data/cityscapes/
+demo/sample_clips/
+demo/precomputed/
+training_viz/
+results/
+docs/
