@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (142 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (148 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -91,7 +91,12 @@ architecture changes. The audit, research survey and plan live in
    DETR query as both 'car' and 'truck' (32% of raw boxes on the clips).
    Boxes come back as floats in the 256x512 frame; range uses the float box,
    the tracker outputs int boxes. `is_ego_vehicle` drops the hood box (bottom 5%, >=60% wide,
-   centred), which D-FINE labels 'car' at 0.9+. MPS needs
+   centred), which D-FINE labels 'car' at 0.9+. The dropped boxes feed
+   `geometry.HoodEstimator` (per video: median of the lowest ego-box top per
+   frame, ignoring tops in the top 35%, as vid2 also gets near-full-frame
+   boxes; vid2 row 127, vid3 176, vid1 none). Rows at/below it are the ego
+   zone: seg label `EGO_ZONE_LABEL` (255; overlay leaves it unpainted, BEV
+   corridor ignores it), entropy 0, MiDaS normalised on rows above. MPS needs
    `_patch_mps_position_embeddings` (transformers builds pos-embeds in float64).
    `DriveEngine(detector='fcos')` restores the legacy custom FCOS head; the
    custom model is only loaded for that or `mc_dropout=True`.
@@ -190,7 +195,13 @@ writes output with linear cross-fades between processed frames.
   world_x, world_z, range_sigma, lateral_sigma, range_valid, range_offset_m,
   velocity (m/s, - = closing), velocity_sigma (None until 3 updates), ttc_s,
   range_interval_m ((lo, hi) or None), expansion_rate, expansion_sigma (1/s,
-  None until 3 updates), ttc_scale_s`. Result keys include `fcw`, `fov_known`.
+  None until 3 updates), ttc_scale_s, contact_visible, range_is_bound`.
+  `contact_visible` (`geometry.contact_visible`): False when the box is cut by
+  an image side (`cut_by_side`, also used by the FCW), the bottom border or
+  the hood; the tracker then takes no range from it. `range_is_bound`: the
+  track has no range filter yet and its range is the raw (upper-bound) one;
+  shown as "<4m", no interval. Result keys include `fcw` (with
+  `range_is_bound`), `fov_known`, `ego_row` (hood row or None).
 
 ## Layout
 
@@ -236,7 +247,7 @@ writes output with linear cross-fades between processed frames.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (142 tests: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (148 tests: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`
@@ -255,8 +266,9 @@ writes output with linear cross-fades between processed frames.
 - `scripts/test_final.py` asserts `bev_grid` shape, but `bev_grid` is None.
 - Tracker tuning was done by replaying cached detections (all frames of the
   three clips at score >= 0.1) through geometry + tracker; the proxies are in
-  `scripts/tracking_report.py`. vid2's near range breaks the model (the hood
-  hides close cars' wheels: NIS ~15 under 20 m); don't tune noise on it.
+  `scripts/tracking_report.py`. vid2's near-range NIS was ~15 under 20 m;
+  the cause was an overtaking car cut by the image side (not the hood), fixed
+  by `contact_visible`: now 2.5. Still don't tune noise on vid2 alone.
 - The on-screen range sigma covers box noise only, not calibration or road
   shape: on KITTI 1-sigma coverage is 31% under the oracle, 14% with the FOV
   prior. KITTI headline (GT boxes, per drive): true FOV + self-cal

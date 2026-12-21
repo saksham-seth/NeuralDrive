@@ -100,6 +100,78 @@ def box_edge_sigma_px(box) -> float:
     return math.hypot(BOX_EDGE_SIGMA_PX, BOX_EDGE_SIGMA_FRAC * (box[3] - box[1]))
 
 
+SIDE_MARGIN = 0.02      # a box within 2% of the image width of a side is cut by it
+EGO_ZONE_LABEL = 255    # segmentation label for pixels at or below the hood's top row
+
+
+def cut_by_side(box, width=MODEL_W) -> bool:
+    """
+    True if the box touches the left or right image side without covering the
+    image centre. Its centre is then wrong (the part in view is nearer the
+    middle), and so is its bottom: for a car alongside, the lowest visible
+    point is where the image edge meets the car's side, a point that slides
+    along the car as it moves. (On vid2 an overtaking car read 1.6 m this way,
+    then 3.6-7.2 m once its rear was in view, and its range filter took the
+    true readings for outliers.)
+    """
+    x1, _, x2, _ = box
+    m = SIDE_MARGIN * width
+    return (x1 <= m or x2 >= width - m) and not (x1 <= width / 2 <= x2)
+
+
+def contact_visible(box, hood_row=None, img_h=MODEL_H, img_w=MODEL_W) -> bool:
+    """
+    True if the box bottom is a fixed, visible ground point of the object, so
+    its range is a measurement. Not when the box is cut by an image side, or
+    reaches the bottom border or the camera car's hood: then the real contact
+    is lower, and the range only an upper bound.
+    """
+    y2 = box[3]
+    if cut_by_side(box, img_w) or y2 >= img_h - 1:
+        return False
+    return hood_row is None or y2 < hood_row - 1
+
+
+class HoodEstimator:
+    """
+    Top row of the camera car's hood in the model frame, per video.
+
+    The detector boxes the hood as a car (models.detector.is_ego_vehicle drops
+    that box). The hood is fixed to the camera, so its row is the median over
+    frames of the lowest such box top in each frame. Boxes reaching into the
+    top 35% of the frame are not a hood: on vid2 the detector also boxes
+    nearly the whole frame in about half the frames. The row is known once
+    the hood was seen in MIN_FRAMES frames and in at least half of the frames
+    so far, so a close truck that passes the ego test once does not make one.
+
+    The hood's edge is curved and the row is its highest point, so at the
+    sides the zone below it also holds some road within a few metres.
+    """
+    MIN_FRAMES = 3
+    MAX_TOP_FRAC = 0.35
+
+    def __init__(self, img_h=MODEL_H):
+        self.img_h = img_h
+        self.reset()
+
+    def reset(self):
+        self._tops, self._frames = [], 0
+
+    def update(self, ego_boxes):
+        """ego_boxes: this frame's boxes that is_ego_vehicle dropped. Returns row."""
+        self._frames += 1
+        tops = [b[1] for b in ego_boxes if b[1] >= self.MAX_TOP_FRAC * self.img_h]
+        if tops:
+            self._tops.append(float(max(tops)))
+        return self.row
+
+    @property
+    def row(self):
+        if len(self._tops) < self.MIN_FRAMES or 2 * len(self._tops) < self._frames:
+            return None
+        return float(np.median(self._tops[-100:]))
+
+
 @dataclass
 class CropGeometry:
     """How an original frame was cropped and resized into the model frame."""

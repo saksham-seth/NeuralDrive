@@ -35,23 +35,14 @@ not flicker on and off.
 
 import math
 
-from models.geometry import MAX_RANGE_M, MODEL_W
+from models.geometry import MAX_RANGE_M, cut_by_side  # noqa: F401 (re-exported)
 
 IN_PATH_HALF_WIDTH_M = 1.8   # half of a 3.6 m lane: the object's centre is in the ego lane
-SIDE_MARGIN = 0.02           # a box within 2% of the image width of a side is cut by it
 EXPANSION_SIGMAS = 2.0       # the box must be growing by this many sigma for a scale TTC
 WARNING_TTC_S = 2.5
 CAUTION_TTC_S = 4.0
 HOLD_S = 1.0
 LEVELS = ('clear', 'caution', 'warning')
-
-
-def cut_by_side(box, width=MODEL_W):
-    """True if the box touches the left or right image side without covering
-    the image centre: its centre, hence its lateral position, is wrong."""
-    x1, _, x2, _ = box
-    m = SIDE_MARGIN * width
-    return (x1 <= m or x2 >= width - m) and not (x1 <= width / 2 <= x2)
 
 
 def in_path(det):
@@ -128,10 +119,11 @@ class ForwardCollisionWarning:
             self._level = raw
             self._until = t_s + self.hold_s if raw != 'clear' else -math.inf
         out = {'level': self._level, 'raw_level': raw, 'track_id': None, 'class_name': None,
-               'range_m': None, 'range_interval_m': None, 'ttc_s': None,
+               'range_m': None, 'range_interval_m': None, 'range_is_bound': False, 'ttc_s': None,
                'ttc_range_s': None, 'ttc_scale_s': None}
         if obj is not None:
             out.update(track_id=obj.get('track_id'), class_name=obj.get('class_name'),
                        range_m=obj['world_z'], range_interval_m=obj.get('range_interval_m'),
+                       range_is_bound=bool(obj.get('range_is_bound')),
                        ttc_s=ttc, ttc_range_s=obj.get('ttc_s'), ttc_scale_s=obj.get('ttc_scale_s'))
         return out

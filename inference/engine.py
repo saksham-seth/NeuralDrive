@@ -10,8 +10,9 @@ from torchvision.ops import nms
 from models.neuraldrive          import NeuralDrive
 from models.depth_module         import DepthModule
 from models.bev.clean_bev        import CleanBEVRenderer
-from models.geometry             import (compute_crop, CameraModel, HorizonEstimator,
-                                        box_edge_sigma_px, contact_offset_m)
+from models.geometry             import (compute_crop, CameraModel, HorizonEstimator, HoodEstimator,
+                                        EGO_ZONE_LABEL, box_edge_sigma_px, contact_offset_m,
+                                        contact_visible)
 from models.detector             import Detector, DEFAULT_DETECTOR, is_ego_vehicle
 from models.prediction.tracker   import Tracker
 from models.prediction.trajectory import TrajectoryPredictor
@@ -135,6 +136,8 @@ PRIOR_HFOV_DEG = 90.0   # range scale when the video's FOV is not given
 
 def _fmt_range(d):
     lo_hi = d.get('range_interval_m')
+    if d.get('range_is_bound'):
+        return f"under {d['world_z']:.0f} m"
     return (f"{d['world_z']:.0f} m ({lo_hi[0]:.0f}-{lo_hi[1]:.0f})" if lo_hi
             else f"{d['world_z']:.0f} m")
 
@@ -164,7 +167,8 @@ def _get_scene_summary(detections, seg_map, fcw):
 
     if fcw.get('range_m') is not None:
         text = (f"{fcw.get('class_name') or 'object'} ahead at "
-                + _fmt_range({'world_z': fcw['range_m'], 'range_interval_m': fcw.get('range_interval_m')}))
+                + _fmt_range({'world_z': fcw['range_m'], 'range_interval_m': fcw.get('range_interval_m'),
+                              'range_is_bound': fcw.get('range_is_bound')}))
         if fcw.get('ttc_s') is not None:
             text += f", TTC {fcw['ttc_s']:.1f} s"
         parts.append(text)
@@ -259,6 +263,7 @@ class DriveEngine:
         # Per-video state: built from the first frame's size in process_frame()
         self.camera   = None
         self.horizon  = None
+        self.hood     = HoodEstimator()
         self.frame_dt = 1.0 / 30.0   # seconds between *processed* frames
 
     def set_hfov(self, hfov_deg):
@@ -278,6 +283,7 @@ class DriveEngine:
         self._last_uncertainty = None
         self.camera            = None
         self.horizon           = None
+        self.hood.reset()
         self.bev_renderer.reset()
         self.fcw.reset()
 
@@ -309,8 +315,21 @@ class DriveEngine:
             # keep existing tracks alive, they never start one.
             raw_dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W),
                                             score_threshold=self.tracker.low_thresh)
+        ego = [d['box'] for d in raw_dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
         raw_dets = [d for d in raw_dets if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
+        # The camera car's hood: rows at and below its top are the ego zone
+        hood_row = self.hood.update(ego)
+        ego_from = int(math.ceil(hood_row)) if hood_row is not None else MODEL_H
+        if ego_from < MODEL_H:
+            seg_map[ego_from:] = EGO_ZONE_LABEL      # not segmented, not road
+
         new_depth = self.depth.predict(resized)
+        if 2 <= ego_from < MODEL_H:
+            # MiDaS is normalised per frame; the hood, the nearest thing in view,
+            # would set the scale. Normalise on the scene above it instead.
+            lo, hi = float(new_depth[:ego_from].min()), float(new_depth[:ego_from].max())
+            if hi > lo:
+                new_depth = np.clip((new_depth - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
 
         if self._depth_ema is None:
             self._depth_ema = new_depth
@@ -345,6 +364,9 @@ class DriveEngine:
             off = contact_offset_m(det['class_name']) if self.contact_offset else 0.0
             wx, wz, sz, ok = self.camera.box_to_world(det['box'], offset_m=off)
             det['range_offset_m'] = off
+            # False when the box bottom is not a fixed, visible ground point: the
+            # tracker then takes no range from it (geometry.contact_visible)
+            det['contact_visible'] = contact_visible(det['box'], hood_row)
             det['world_x']       = wx
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2
@@ -367,7 +389,8 @@ class DriveEngine:
             det['ttc_scale_s'] = scale_ttc(det)
             # 90% range interval, calibrated for a known FOV (models/intervals.py)
             det['range_interval_m'] = (range_interval(det['world_z'], det['class_name'])
-                                       if self.fov_known and det.get('range_valid') else None)
+                                       if self.fov_known and det.get('range_valid')
+                                       and not det.get('range_is_bound') else None)
 
         fcw = self.fcw.update(tracked, t_s=self.frame_idx * self.frame_dt)
 
@@ -386,6 +409,7 @@ class DriveEngine:
             # values are comparable across frames and videos.
             p = self._seg_ema.clamp_min(1e-8)
             uncertainty = (-(p * p.log()).sum(0) / math.log(p.shape[0])).numpy().astype(np.float32)
+            uncertainty[ego_from:] = 0.0       # the ego zone is not segmented
             uncertainty_source = 'segformer_entropy'
 
         summary = _get_scene_summary(tracked, seg_map, fcw)
@@ -408,6 +432,7 @@ class DriveEngine:
             'uncertainty_source': uncertainty_source,
             'fcw':           fcw,
             'fov_known':     self.fov_known,
+            'ego_row':       hood_row,
             'scene_summary': summary,
             'frame_idx':     self.frame_idx - 1,
             'horizon_v':     self.camera.horizon_v,

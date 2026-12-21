@@ -260,7 +260,10 @@ class Track:
         self.class_votes[det['class_name']] = (n + det.get('confidence', 1.0), cid)
 
     def _measurement(self, det):
-        if not det.get('range_valid', False) or 'world_z' not in det:
+        # No range from a box whose bottom is not a fixed, visible ground point
+        # (cut by an image side, the hood or the bottom border: geometry.contact_visible)
+        if (not det.get('range_valid', False) or not det.get('contact_visible', True)
+                or 'world_z' not in det):
             return None
         sz = det.get('range_sigma', 0.05 * det['world_z']) * self.range_noise_scale
         sx = det.get('lateral_sigma', 0.02 * det['world_z']) * self.range_noise_scale
@@ -415,6 +418,9 @@ class Tracker:
         d['class_name'] = t.class_name
         d['class_id'] = t.class_id
         d['velocity'], d['velocity_sigma'] = 0.0, None
+        # Never seen with a visible ground contact (no range filter yet): the
+        # range is the raw box-bottom one, which is only an upper bound
+        d['range_is_bound'] = t.range_kf is None and not d.get('contact_visible', True)
         if t.range_kf is not None:
             x, z, vx, vz = t.range_kf.x
             d['world_x'], d['world_z'] = float(x), float(z)

@@ -62,8 +62,10 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
 - **Tracking:** ByteTrack-style association ([Zhang et al. 2022](https://arxiv.org/abs/2110.06864))
   with buffered IoU for small, distant boxes ([Yang et al. 2023](https://arxiv.org/abs/2211.14317)),
   a Kalman filter on each box, and a second Kalman filter on each object's ground-plane position.
-  That filter's measurement noise is the geometry's own `σ_Z`, it down-weights outliers (a box
-  bottom hidden by the hood), and it gives closing speed with an uncertainty, in m/s.
+  That filter's measurement noise is the geometry's own `σ_Z`, it down-weights outliers, and it
+  gives closing speed with an uncertainty, in m/s. It takes no range from a box whose bottom is
+  not a visible ground point (cut by an image side, the frame's bottom or the camera car's hood);
+  an object never seen otherwise shows its range as an upper bound ("<4m").
   `TTC = Z / closing speed` is shown only when closing exceeds 0.5 m/s and its 1σ uncertainty.
 
 ## How the warning works
@@ -228,8 +230,12 @@ and 49 IDs with mean track lifetimes of 1.4, 0.5 and 2.1 s.
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
 | vid1 (highway, 6 Hz) | 41 | 3.8 s | 37% | 2.2 |
-| vid2 (highway, hood in view, 8 Hz) | 27 | 2.5 s | 37% | 5.1 (hood hides close cars' wheels) |
-| vid3 (suburban, 7.5 Hz) | 22 | 5.5 s | 82% | 1.9 |
+| vid2 (highway, hood in view, 8 Hz) | 27 | 2.5 s | 37% | 3.5 |
+| vid3 (suburban, 7.5 Hz) | 22 | 5.5 s | 82% | 1.7 |
+
+vid2's mean was 5.1 (14.5 under 20 m) until boxes without a visible ground contact stopped
+feeding the range filter: 77% of the excess came from one car overtaking on the left, whose box,
+cut by the image side, read 1.6 m before its rear came into view at 4–7 m.
 
 ## Known limitations
 
@@ -242,7 +248,7 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   The same vehicle can come back as both "car" and "truck"; duplicates within a class group
   are removed (32% of raw detections on the sample clips were such duplicates).
 - **Flat-road assumption.** Pitch changes (braking, hills) shift the true horizon; the online
-  estimate lags. Boxes cut off by the image border give only an upper bound on range.
+  estimate lags. Boxes cut off by the image border or the hood give only an upper bound on range.
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of
   cars: 0.3–1.2 m), and pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Camera prior.** Absolute range is only as good as the FOV prior (a constant scale error:
@@ -250,8 +256,10 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   covers box noise only, not calibration or road shape, so it is too narrow (36% of KITTI vehicles
   within 1σ under the oracle). The calibrated intervals replace it on screen, but only when the
   FOV is given: with it guessed they cover 64%.
-- **Ego hood** is not masked. Segmentation labels it road, and on vid2 it hides the bottom of
-  close cars, so their range is wrong; the range filter only limits how far one bad frame moves it.
+- **Ego hood.** Its top row is estimated per video from the detector's hood boxes; below it
+  nothing is segmented, depth is normalised on the scene above it, and boxes ending there give
+  no range. The hood's edge is curved and the row is its highest point, so at the sides the
+  masked zone also hides a little road within a few metres.
 - **Collision warning** thresholds (2.5 s, 4 s) are a design choice, and TTC has not been checked
   against ground truth. Requiring the box-growth TTC to agree makes warnings on small, distant
   boxes later than range rate alone would. (The hand-tuned risk score it replaced, a scene-type

@@ -34,6 +34,11 @@ def test_summary_shows_the_interval_when_there_is_one():
     assert 'car ahead at 12 m (10-14), TTC 2.0 s' in text and text.endswith('WARNING')
 
 
+def test_summary_says_when_the_range_is_only_a_bound():
+    text = _summary([dict(_car(0.0, 3.8), range_is_bound=True)])
+    assert 'car ahead at under 4 m' in text
+
+
 def test_box_edge_error_grows_with_box_height():
     small, big = box_edge_sigma_px([0, 0, 20, 8]), box_edge_sigma_px([0, 0, 120, 80])
     assert 0.5 <= small < 0.8

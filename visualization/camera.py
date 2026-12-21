@@ -17,8 +17,13 @@ def seg_to_rgb(seg_map):
 
 
 def render_seg_overlay(frame, seg_map, alpha=0.45):
+    """Class colours over the frame; pixels with no class (the ego zone,
+    geometry.EGO_ZONE_LABEL) are left as they are."""
     seg_rgb = seg_to_rgb(seg_map)
-    return cv2.addWeighted(frame, 1 - alpha, seg_rgb, alpha, 0)
+    out = cv2.addWeighted(frame, 1 - alpha, seg_rgb, alpha, 0)
+    unlabelled = seg_map >= len(SEG_COLORS)
+    out[unlabelled] = frame[unlabelled]
+    return out
 
 
 # -----------------------------------------------------------------------
@@ -48,7 +53,10 @@ def render_detection_boxes(frame, detections):
 # Range — displayed below each vehicle box
 # -----------------------------------------------------------------------
 
-def _range_text(z, interval):
+def _range_text(z, interval, is_bound=False):
+    """'24m', '24m (19-31)', or '<4m' for an upper bound (no visible ground contact)."""
+    if is_bound:
+        return f"<{z:.0f}m"
     return f"{z:.0f}m ({interval[0]:.0f}-{interval[1]:.0f})" if interval else f"{z:.0f}m"
 
 
@@ -72,10 +80,11 @@ def render_range_labels(frame, detections, fcw=None):
         wz = det.get('world_z', 999)
         if wz > 55 or wz < 2:
             continue
+        bound = bool(det.get('range_is_bound'))
         if threat:
-            text, color = _range_text(wz, det.get('range_interval_m')), FCW_COLORS[fcw['level']]
+            text, color = _range_text(wz, det.get('range_interval_m'), bound), FCW_COLORS[fcw['level']]
         else:
-            text, color = _range_text(wz, None), RANGE_LABEL_COLOR
+            text, color = _range_text(wz, None, bound), RANGE_LABEL_COLOR
         x1, y1, x2, y2 = det['box']
         (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
         tx, ty = (x1 + x2) // 2 - tw // 2, y2 + th + 6
@@ -134,7 +143,8 @@ def fcw_badge_text(fcw):
     if fcw.get('ttc_s') is not None and level != 'clear':
         parts.append(f"TTC {fcw['ttc_s']:.1f} s")
     if fcw.get('range_m') is not None:
-        lead = f"{fcw.get('class_name') or 'object'} {_range_text(fcw['range_m'], fcw.get('range_interval_m'))}"
+        lead = (f"{fcw.get('class_name') or 'object'} "
+                f"{_range_text(fcw['range_m'], fcw.get('range_interval_m'), fcw.get('range_is_bound'))}")
         parts.append(lead if level != 'clear' else f"lead {lead}")
     return "  ".join(parts)
 

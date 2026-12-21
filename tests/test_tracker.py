@@ -139,6 +139,31 @@ def test_lost_track_that_coasts_past_the_camera_is_dropped():
     assert tr.tracks == []                              # passed the camera: gone
 
 
+def test_no_range_from_a_box_without_a_visible_contact():
+    """Regression (vid2): a car alongside, cut by the image side, read 1.6 m
+    (its side at the image edge); those readings must not move the filter."""
+    tr = Tracker(frame_dt=0.125)
+    for i in range(6):
+        out = tr.update([_det([150 - 10 * i, 60, 230 - 10 * i, 110], z=8.0, x=-2.5, sigma_z=0.3)])
+    tid, z_before = out[0]['track_id'], out[0]['world_z']
+    for i in range(3):
+        out = tr.update([dict(_det([0, 58, 160, 130], z=1.6, x=-2.5, sigma_z=0.1), contact_visible=False)])
+    assert out[0]['track_id'] == tid
+    assert out[0]['world_z'] == pytest.approx(z_before, abs=0.5)
+
+
+def test_range_is_a_bound_until_the_ground_contact_is_seen():
+    """vid3: a parked car cut by the left image side for its whole life has no
+    range filter; its box-bottom range is shown, but marked as an upper bound."""
+    tr = Tracker(frame_dt=0.125)
+    for _ in range(3):
+        out = tr.update([dict(_det([0, 160, 22, 183], z=4.1, x=-3.0), contact_visible=False)])
+    tid = out[0]['track_id']
+    assert out[0]['range_is_bound'] and out[0]['world_z'] == pytest.approx(4.1)
+    out = tr.update([_det([11, 160, 37, 183], z=4.0, x=-3.0)])     # clear of the side margin
+    assert out[0]['track_id'] == tid and not out[0]['range_is_bound']
+
+
 def test_calibration_change_is_not_read_as_motion():
     """Camera height estimate 1.35 -> 1.70 m: every range grows 26% in one frame."""
     f, v = 256.0, 100.0

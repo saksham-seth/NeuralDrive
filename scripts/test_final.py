@@ -26,7 +26,7 @@ def run():
 
     print("\n--- Output shapes ---")
     print(f"rgb          : {r1['rgb'].shape}        (resized to model input size)")
-    print(f"seg          : {r1['seg'].shape}         (class per pixel, 0-18)")
+    print(f"seg          : {r1['seg'].shape}         (class per pixel, 0-18; 255 = ego zone)")
     print(f"detections   : {len(r1['detections'])} boxes         (count varies; random weights = unpredictable)")
     print(f"depth        : {r1['depth'].shape}       (1=near, 0=far)")
     print(f"bev_grid     : {r1['bev_grid'].shape}     (400x320 occupancy grid)")

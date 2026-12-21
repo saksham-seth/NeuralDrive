@@ -91,8 +91,8 @@ panel now shows SegFormer entropy, and the risk score no longer reads it.
   boxes and tracking) is the natural training set.
 
 **Pipeline.**
-- Ego hood not masked (vid2, vid3): it's segmented as road or car and
-  dominates MiDaS normalisation.
+- ~~Ego hood not masked (vid2, vid3): it's segmented as road or car and
+  dominates MiDaS normalisation.~~ Done 2026-12-21 (section 5, step 5).
 - Fixed 80 processed frames per clip means the frame interval varies per
   video, and greedy IoU tracking at ~6-7 Hz fragments tracks (longest track in
   vid3 was 10 frames). There's no motion model and no class check in matching.
@@ -448,8 +448,19 @@ NVIDIA non-commercial.
    server in a browser) in `data/kitti/training/image_2`.
 3. ~~Pick the detector for Phase 1.~~ Done: D-FINE-M.
 4. ~~Tracker (Phase 1).~~ Done.
-5. **Hood mask** (Phase 1): mask the ego hood in segmentation, and treat a
-   box whose bottom touches the hood as cut off (range is an upper bound).
+5. ~~**Hood mask** (Phase 1).~~ Done 2026-12-21. The hood's top row is the
+   per-video median of the lowest ego-box top per frame
+   (`geometry.HoodEstimator`; vid2 row 127, vid3 176). Below it: no
+   segmentation (label 255), zero entropy, MiDaS normalised on the scene
+   above. A box with no visible ground contact (`geometry.contact_visible`:
+   cut by an image side, the bottom border or the hood) gives the range
+   filter no measurement; a track never seen otherwise shows its range as an
+   upper bound (`range_is_bound`, "<4m"). Finding: the hood was NOT what
+   broke vid2's near range (only 6 tracked boxes end at it). 77% of the
+   excess NIS under 20 m came from one overtaking car cut by the left image
+   side (1.6 m, then 3.6-7.2 m once its rear was in view). vid2 NIS mean
+   5.14 -> 3.45 (under 20 m: 14.5 -> 2.5); vid1 2.20 -> 2.22, vid3 1.86 ->
+   1.65. Warnings on the clips unchanged.
 6. **TTC ground truth** (Phase 3): KITTI tracking labels + calibration
    (small; registration-gated, so downloaded by hand) -> TTC error by range
    and TTC bin, and the warning's hit/false-alarm rate at 2.5 s.

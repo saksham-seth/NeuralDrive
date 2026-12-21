@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 from models.geometry import (
-    MAX_RANGE_M, MIN_RANGE_M, CONTACT_OFFSET_M, CameraModel, HorizonEstimator, compute_crop,
-    contact_offset_m,
+    MAX_RANGE_M, MIN_RANGE_M, CONTACT_OFFSET_M, CameraModel, HoodEstimator, HorizonEstimator,
+    compute_crop, contact_offset_m, contact_visible,
 )
 from models.prediction.trajectory import TrajectoryPredictor
 
@@ -211,3 +211,43 @@ def test_contact_offsets_cover_vehicles_and_two_wheelers_only():
         assert 0.1 < contact_offset_m(c) < 2.0
     assert CONTACT_OFFSET_M['car'] < CONTACT_OFFSET_M['truck'] < CONTACT_OFFSET_M['bus']
     assert contact_offset_m('person') == 0.0 and contact_offset_m('unknown') == 0.0
+
+
+# ── Hood and visible ground contact ─────────────────────────────────────────
+
+def test_hood_row_is_the_lowest_ego_box_top_per_frame():
+    """vid2: the detector boxes the hood (top ~row 127) and, in about half the
+    frames, nearly the whole frame too. The hood is the lower top, and boxes
+    reaching the top 35% of the frame never count."""
+    hood = HoodEstimator()
+    assert hood.row is None
+    for k in range(10):
+        boxes = [[0, 126 + k % 3, 511, 254]] + ([[0, 3, 511, 254]] if k % 2 else [])
+        hood.update(boxes)
+    assert hood.row == pytest.approx(127.0)
+    only_frame = HoodEstimator()
+    for _ in range(10):
+        only_frame.update([[0, 3, 511, 254]])
+    assert only_frame.row is None
+
+
+def test_hood_needs_to_be_seen_in_half_the_frames():
+    """A close truck that passes the ego test a few times is not a hood."""
+    hood = HoodEstimator()
+    for k in range(12):
+        hood.update([[0, 150, 511, 255]] if k < 4 else [])
+    assert hood.row is None
+    hood.reset()
+    for k in range(4):
+        hood.update([[0, 150, 511, 255]])
+    assert hood.row == pytest.approx(150.0)
+
+
+def test_contact_visible():
+    assert contact_visible([200, 90, 260, 130])
+    assert not contact_visible([0, 86, 78, 183])                 # cut by the left side
+    assert not contact_visible([430, 90, 511.5, 140])            # cut by the right side
+    assert contact_visible([0, 40, 400, 200])                    # covers the centre: ahead
+    assert not contact_visible([200, 150, 300, 255.5])           # reaches the bottom border
+    assert contact_visible([200, 90, 260, 125], hood_row=127.0)
+    assert not contact_visible([200, 100, 300, 127], hood_row=127.0)   # wheels behind the hood

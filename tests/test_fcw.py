@@ -95,6 +95,9 @@ def test_badge_text():
         'CLEAR  lead car 24m'
     assert fcw_badge_text({'level': 'warning', 'range_m': 12.0, 'class_name': 'car', 'ttc_s': 2.14,
                            'range_interval_m': (10.4, 13.9)}) == 'WARNING  TTC 2.1 s  car 12m (10-14)'
+    # no visible ground contact yet: the range is an upper bound
+    assert fcw_badge_text({'level': 'clear', 'range_m': 3.8, 'class_name': 'car', 'ttc_s': None,
+                           'range_is_bound': True}) == 'CLEAR  lead car <4m'
 
 
 def test_range_interval_matches_the_conformal_model():
