@@ -19,7 +19,7 @@ from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
-from inference.fcw               import ForwardCollisionWarning, scale_ttc
+from inference.fcw               import ForwardCollisionWarning, annotate_ttc
 from models.intervals            import range_interval
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
@@ -380,13 +380,9 @@ class DriveEngine:
         # relative to ego (negative = closing).
         tracked = self.tracker.update(raw_dets)
 
+        # TTC from the range rate (ttc_s) and from the box expansion (ttc_scale_s)
+        annotate_ttc(tracked)
         for det in tracked:
-            closing, sv = -det['velocity'], det['velocity_sigma']
-            # TTC only when closing is fast and clearly above the noise
-            det['ttc_s'] = (det['world_z'] / closing
-                            if sv is not None and closing > max(0.5, sv) else None)
-            # the same TTC from the box's expansion (no geometry), for the warning
-            det['ttc_scale_s'] = scale_ttc(det)
             # 90% range interval, calibrated for a known FOV (models/intervals.py)
             det['range_interval_m'] = (range_interval(det['world_z'], det['class_name'])
                                        if self.fov_known and det.get('range_valid')

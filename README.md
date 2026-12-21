@@ -13,8 +13,8 @@ segmentation confidence.
 > **Status: rewrite in progress, Phase 3 (collision warning).** The goal is a forward-collision
 > warning that works from any dashcam: detect → track → metric distance → time-to-collision,
 > each part measured on a public benchmark, with uncertainty intervals checked against
-> ground truth. Detection, distance and distance intervals are measured; the warning runs,
-> but its time-to-collision has no ground truth yet. Plan and audit:
+> ground truth. Detection, distance, distance intervals and time-to-collision are measured
+> (time-to-collision and the warning with labelled boxes in place of the detector). Plan and audit:
 > [`docs/ROADMAP.md`](docs/ROADMAP.md). Numbers below are either measured and reproducible,
 > or marked *pending*.
 
@@ -114,7 +114,8 @@ KITTI objects under true calibration.
 | Same, end to end: D-FINE's own boxes, a second camera | 7.6% / 7.3% / 12.4% / 17.5% | Cityscapes 3D val, 1,470 vehicles, D-FINE boxes matched at IoU ≥ 0.5 (95% found), true FOV (table below) | measured |
 | Same, with the demo's 90° FOV guess | −13% (KITTI), −55% (Cityscapes) | a constant scale per camera | measured |
 | Coverage of 90% distance intervals (vehicles) | 90.9% on new Cityscapes cities (79–94% per city); 95.9% on new KITTI drives | split conformal on two cameras (KITTI ground-truth boxes, Cityscapes 3D train with D-FINE boxes), true FOV ([`results/phase3/range_intervals.md`](results/phase3/range_intervals.md)) | measured; on screen when the FOV is given |
-| Time-to-collision error | *pending* | needs ground-truth closing speeds (e.g. KITTI tracking labels) | Phase 3 |
+| Time-to-collision error (vehicles) | 9% / 12% / 17% | median relative error of the warning's TTC at true TTC 0–2 / 2–4 / 4–8 s; KITTI tracking, 21 drives, label boxes, any calibration (table below) | measured |
+| Collision warning vs the same rule on ground truth | 23 of 26 episodes; 5 false in 13.3 min (11 with box noise) | KITTI tracking, warning at TTC ≤ 2.5 s, objects within 1.8 m of the camera axis (table below) | measured |
 | Throughput | 0.22 s / frame | end to end, 1080p input, Apple M3 Pro (MPS) | measured |
 
 **Distance on KITTI.** All 7,481 training frames; 13,749 vehicles (KITTI "moderate": box ≥ 25 px,
@@ -222,6 +223,56 @@ in [`results/phase0/cityscapes_val.md`](results/phase0/cityscapes_val.md).
   the pipeline had never reported a motorcycle (AP50 0.0). Fixed: 45.0 AP50, and the detector
   now refuses to load if any class goes unmapped.
 
+**Time to collision and the warning (KITTI tracking).** The KITTI tracking labels follow each
+object through 21 drives (7,987 frames at 10 Hz, 13.3 minutes) with its 3D box per frame, which
+gives ground-truth closing speed: a line fitted to the box centre's forward position over 0.7 s.
+Ground-truth TTC = distance to the nearest corner / closing speed: constant velocity, the
+quantity the pipeline estimates. As for distance, the labelled 2D boxes stand in for the
+detector, so this measures geometry, tracking and warning; a second run adds noise to every box
+edge at the level the filters assume (0.5 px + 4% of box height, fitted to D-FINE's jitter on
+the sample clips). Self-calibration runs per drive. `scripts/evaluate_kitti_ttc.py` (under a
+minute); everything, pedestrians and the oracle and 90°-prior cameras included, in
+[`results/phase3/ttc_kitti_tracking.md`](results/phase3/ttc_kitti_tracking.md).
+
+Vehicles closing faster than 0.5 m/s, true FOV + self-calibration. Cells: share of object-frames
+with a TTC / median relative error / median bias (+ = later than the truth).
+
+| TTC from | Truth 0–2 s (3,425) | 2–4 s (3,499) | 4–8 s (3,132) |
+|---|---|---|---|
+| Range rate (range filter) | 94% / 17% / +3% | 84% / 23% / +6% | 69% / 33% / −5% |
+| Box expansion (scale filter) | 90% / 4% / +1% | 80% / 5% / +2% | 53% / 8% / +1% |
+| **Both, the later one (what the warning uses)** | **89% / 9% / +6%** | **75% / 12% / +11%** | **47% / 17% / +9%** |
+| Same, with box noise | 88% / 14% / +9% | 74% / 18% / +13% | 44% / 25% / +14% |
+
+- **TTC does not depend on the camera calibration.** Box expansion gives identical numbers
+  under the road-plane oracle, self-calibration and the 90° FOV guess; the agreed TTC moves by
+  at most 2 points. Distance needs the FOV, time to collision does not.
+- **Box expansion is the better cue**, by 4–5x at short TTC. Taking the later of the two makes the
+  warning's TTC 6–11% late on average.
+- **Objects not closing** (4,599 vehicle frames) got a TTC under 4 s in 0% of frames
+  (1% with range rate alone).
+
+The warning is scored against the same rule applied to ground truth: an object whose centre is
+within 1.8 m of the camera's axis with ground-truth TTC ≤ 2.5 s. KITTI has no near-collisions;
+its 26 such episodes (17 vehicles, 5 pedestrians, 4 cyclists) are ordinary traffic that a
+constant-velocity model briefly puts 2.5 s away. So this checks that the estimates reach the rule's
+decision, not that the rule predicts crashes. Hit = a warning shown within the episode (± 0.5 s);
+false = a warning while ground truth stays clear (± 0.5 s).
+
+| Warning from | Hits (of 26) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
+|---|---|---|---|---|
+| **Both cues (shipped)** | **23 (88%)** | **−0.1 s** | **5** | **23 hits, 11 false** |
+| Range rate alone | 24 | −0.5 s | 9 | 24 hits, 19 false |
+| Box expansion alone | 23 | −0.5 s | 4 | 23 hits, 14 false |
+
+Of the 11 false warnings with box noise, 6 came from one drive (0019): pedestrians and a cyclist
+whose range read short, as few cars were seen to self-calibrate on and ranges read 31% short.
+Distance scales the lateral position too, so people on the pavement landed in the lane. 2 were
+pedestrians ahead whose TTC read 2.3 and 2.5 s against a true 13 and 6.5 s. 2 were cars closing fast just outside the 1.8 m lane edge (by 0.2–0.3 m), and 1 came at
+the start of a track. With the road-plane oracle there were 2 false warnings (5 with noise).
+Requiring both cues cut the false warnings from 19 (range rate) and 14 (box expansion) to 11,
+at the cost of one hit.
+
 **Tracking on the sample clips.** These clips have no tracking ground truth, so these are proxies
 for fragmentation and noise, not accuracy (`scripts/tracking_report.py`; 80 processed frames per
 clip, as in the demo). The old tracker (greedy IoU, EMA) run on the same detections gave 100, 107
@@ -260,9 +311,12 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   nothing is segmented, depth is normalised on the scene above it, and boxes ending there give
   no range. The hood's edge is curved and the row is its highest point, so at the sides the
   masked zone also hides a little road within a few metres.
-- **Collision warning** thresholds (2.5 s, 4 s) are a design choice, and TTC has not been checked
-  against ground truth. Requiring the box-growth TTC to agree makes warnings on small, distant
-  boxes later than range rate alone would. (The hand-tuned risk score it replaced, a scene-type
+- **Collision warning** thresholds (2.5 s, 4 s) are a design choice. TTC is checked against KITTI
+  tracking ground truth, but with labelled boxes, not the detector's, and KITTI has no
+  near-collisions to test the rule itself on. Taking the later of the two TTCs makes the warning
+  6–11% late on average. Whether an object is in the lane depends on its distance, so it needs
+  a good calibration: most false warnings on KITTI came from one drive where self-calibration
+  read ranges 31% short. (The hand-tuned risk score it replaced, a scene-type
   label and a "lane status" from the road mask's centroid were removed as unvalidated.)
 - **Tracking** is tuned and checked on three unlabelled clips (fragmentation and filter
   consistency), not scored against tracking ground truth.
@@ -334,6 +388,11 @@ ahead), not the 3D-box centre: what a collision warning needs. On KITTI the labe
 edge lands within about 1 px of that corner's projection, so KITTI's ground-truth-box modes take no
 contact offset. Without the images, the script reads each recording day's image size off its label
 boxes, which are clipped to the image.
+
+**Time to collision (KITTI tracking).** From the [KITTI tracking benchmark](https://www.cvlibs.net/datasets/kitti/eval_tracking.php),
+download the training labels (9 MB) and calibration (1 MB) into `data/kitti/tracking/training/{label_02,calib}/`
+(no images needed), then `python scripts/evaluate_kitti_ttc.py` (under a minute, writes
+`results/phase3/ttc_kitti_tracking.*`).
 
 **Tracking proxies:** `python scripts/tracking_report.py [clip.mp4 ...]` writes `results/tracking/`.
 

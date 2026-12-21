@@ -28,7 +28,7 @@ architecture changes. The audit, research survey and plan live in
 - `drive` lacks sqlalchemy/pytest/celery. For tests, use a venv layered on it:
   `python -m venv --system-site-packages <dir> && <dir>/bin/pip install -e ".[demo,platform,dev]"`
   (or install the packages by hand).
-- Run tests: `<venv>/bin/python -m pytest` (148 pass as of 2026-12-21). CI:
+- Run tests: `<venv>/bin/python -m pytest` (158 pass as of 2026-12-21). CI:
   `.github/workflows/tests.yml` (CPU torch, Python 3.11).
 - Cached weights: MiDaS small + SegFormer-B2 (HF) + EfficientNet-B3 (timm) are
   already in `~/.cache`, plus D-FINE-M. Full pipeline is ~0.22 s/frame on the
@@ -161,7 +161,10 @@ architecture changes. The audit, research survey and plan live in
    both exist. On the clips range rate alone warned in 25-45% of frames (far
    boxes' range jitter); now vid1 never, vid2 1 s (a real approach on a
    slower car), vid3 caution only. Level: warning TTC <= 2.5 s,
-   caution <= 4 s (design choice, not fitted; TTC has no ground truth yet),
+   caution <= 4 s (design choice, not fitted; TTC measured on KITTI tracking,
+   see `scripts/evaluate_kitti_ttc.py`, helpers `evaluation/kitti_tracking.py`,
+   labels in `data/kitti/tracking/training/{label_02,calib}`; don't tune the
+   rule on it, it is the only TTC ground truth),
    held 1 s of video time. TTC is FOV-free (range and closing speed scale
    together), so the warning works with an unknown FOV. `result['fcw']` =
    {level, raw_level, track_id, class_name, range_m, range_interval_m, ttc_s
@@ -247,7 +250,7 @@ writes output with linear cross-fades between processed frames.
   held-out day, 82% on Cityscapes, 64% with the FOV guessed. Pedestrians:
   KITTI only. Keep the box-noise sigma for the Kalman filter: the interval
   error (road shape, horizon) persists over a track, so it does not belong in R.
-- `tests/` is pytest (148 tests: `test_geometry`, `test_metrics`,
+- `tests/` is pytest (158 tests, incl. `test_kitti_tracking`: `test_geometry`, `test_metrics`,
   `test_detector`, `test_tracker`, `test_kitti`, `test_conformal`, `test_cityscapes3d`,
   `test_fcw`, `test_engine_helpers`, plus
   `test_api`, `test_event_detector` and `test_demo_db` for the platform). `scripts/test_*.py`

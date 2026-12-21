@@ -27,9 +27,8 @@ covers the image centre: a parked car being passed slid "into" the lane that
 way as the image edge cut it.
 
 Levels: 'warning' at TTC <= 2.5 s, 'caution' at TTC <= 4 s, else 'clear'.
-These thresholds are a design choice; nothing here is fitted, and TTC itself
-has no ground truth yet (it needs ground-truth closing speeds, e.g. KITTI
-tracking labels). A raised level is held for HOLD_S of video time so it does
+These thresholds are a design choice; nothing here is fitted. TTC is measured
+against KITTI tracking ground truth in scripts/evaluate_kitti_ttc.py. A raised level is held for HOLD_S of video time so it does
 not flicker on and off.
 """
 
@@ -39,6 +38,7 @@ from models.geometry import MAX_RANGE_M, cut_by_side  # noqa: F401 (re-exported)
 
 IN_PATH_HALF_WIDTH_M = 1.8   # half of a 3.6 m lane: the object's centre is in the ego lane
 EXPANSION_SIGMAS = 2.0       # the box must be growing by this many sigma for a scale TTC
+MIN_CLOSING_MPS = 0.5        # range-rate TTC only when closing faster than this (and its sigma)
 WARNING_TTC_S = 2.5
 CAUTION_TTC_S = 4.0
 HOLD_S = 1.0
@@ -52,6 +52,24 @@ def in_path(det):
     return (bool(det.get('range_valid', False))
             and abs(det.get('world_x', math.inf)) < IN_PATH_HALF_WIDTH_M
             and det.get('world_z', math.inf) < MAX_RANGE_M)
+
+
+def range_ttc(det):
+    """TTC from the range filter (tracker keys world_z, velocity, velocity_sigma):
+    range / closing speed, or None unless closing faster than MIN_CLOSING_MPS
+    and than its 1-sigma uncertainty."""
+    closing, sv = -det.get('velocity', 0.0), det.get('velocity_sigma')
+    if sv is None or closing <= max(MIN_CLOSING_MPS, sv):
+        return None
+    return det['world_z'] / closing
+
+
+def annotate_ttc(tracked):
+    """Adds ttc_s (range rate) and ttc_scale_s (box expansion) to the tracker's output."""
+    for det in tracked:
+        det['ttc_s'] = range_ttc(det)
+        det['ttc_scale_s'] = scale_ttc(det)
+    return tracked
 
 
 def scale_ttc(det):
@@ -80,23 +98,27 @@ def level_for_ttc(ttc_s):
     return 'clear'
 
 
-def threat(detections):
-    """The in-path object the warning is about: the shortest agreed TTC among
-    those closing, else the nearest; None if nothing is in the ego lane."""
+def threat(detections, ttc_fn=agreed_ttc):
+    """The in-path object the warning is about: the shortest TTC (ttc_fn, the
+    agreed one by default) among those closing, else the nearest; None if
+    nothing is in the ego lane."""
     ahead = [d for d in detections if in_path(d)]
     if not ahead:
         return None
-    closing = [d for d in ahead if agreed_ttc(d) is not None]
+    closing = [d for d in ahead if ttc_fn(d) is not None]
     if closing:
-        return min(closing, key=agreed_ttc)
+        return min(closing, key=ttc_fn)
     return min(ahead, key=lambda d: d['world_z'])
 
 
 class ForwardCollisionWarning:
     """Per-video warning state. Call reset() per video, update() per frame."""
 
-    def __init__(self, hold_s=HOLD_S):
+    def __init__(self, hold_s=HOLD_S, ttc_fn=agreed_ttc):
+        """ttc_fn(det) -> TTC or None: the rule the warning uses. Other rules
+        (one cue alone) are for ablations (scripts/evaluate_kitti_ttc.py)."""
         self.hold_s = hold_s
+        self.ttc_fn = ttc_fn
         self.reset()
 
     def reset(self):
@@ -107,8 +129,8 @@ class ForwardCollisionWarning:
         ttc_scale_s); t_s: video time of this frame. Returns the frame's
         warning dict; its ttc_s is the agreed TTC (ttc_range_s and ttc_scale_s
         are the two cues)."""
-        obj = threat(detections)
-        ttc = agreed_ttc(obj) if obj else None
+        obj = threat(detections, self.ttc_fn)
+        ttc = self.ttc_fn(obj) if obj else None
         raw = level_for_ttc(ttc)
         rank = LEVELS.index
         if rank(raw) > rank(self._level):                 # escalate at once

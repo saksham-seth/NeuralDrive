@@ -461,6 +461,12 @@ NVIDIA non-commercial.
    side (1.6 m, then 3.6-7.2 m once its rear was in view). vid2 NIS mean
    5.14 -> 3.45 (under 20 m: 14.5 -> 2.5); vid1 2.20 -> 2.22, vid3 1.86 ->
    1.65. Warnings on the clips unchanged.
-6. **TTC ground truth** (Phase 3): KITTI tracking labels + calibration
-   (small; registration-gated, so downloaded by hand) -> TTC error by range
-   and TTC bin, and the warning's hit/false-alarm rate at 2.5 s.
+6. ~~**TTC ground truth** (Phase 3).~~ Done 2026-12-21:
+   `scripts/evaluate_kitti_ttc.py` -> `results/phase3/ttc_kitti_tracking.*`
+   (KITTI tracking labels + calib, 21 drives, label boxes, +- box noise).
+   Vehicles, true FOV + self-cal: agreed TTC median error 9/12/17% at true
+   TTC 0-2/2-4/4-8 s (box expansion 4/5/8%, range rate 17/23/33%), the same
+   under every calibration. Warning vs the same rule on GT: 23/26 episodes,
+   5 false in 13.3 min (11 with noise; range rate alone 19, box expansion
+   alone 14). Most false: drive 0019, self-calibration 31% short. Rule NOT
+   changed on these numbers (they would become in-sample).
