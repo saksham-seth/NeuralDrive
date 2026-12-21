@@ -5,7 +5,7 @@ detects and tracks road users, estimates their metric range and time-to-collisio
 from ground-plane geometry, and renders a four-panel dashboard: scene, bird's-eye
 view, depth, and segmentation confidence.
 
-[![tests](https://github.com/saksham-seth/Self-Driving/actions/workflows/tests.yml/badge.svg)](https://github.com/saksham-seth/Self-Driving/actions/workflows/tests.yml)
+[![tests](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml/badge.svg)](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -89,8 +89,8 @@ These are tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ## Quick start
 
 ```bash
-git clone https://github.com/saksham-seth/Self-Driving.git
-cd Self-Driving
+git clone https://github.com/saksham-seth/NeuralDrive.git
+cd NeuralDrive
 pip install -e ".[demo]"          # core + Gradio demo
 python demo/app.py                # http://localhost:7860
 ```

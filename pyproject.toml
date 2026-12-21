@@ -53,7 +53,7 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/saksham-seth/Self-Driving"
+Repository = "https://github.com/saksham-seth/NeuralDrive"
 
 [tool.setuptools.packages.find]
 include = ["data*", "evaluation*", "inference*", "models*", "training*", "visualization*"]

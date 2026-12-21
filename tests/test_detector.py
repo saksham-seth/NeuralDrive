@@ -71,13 +71,14 @@ def test_real_objects_are_not_ego(box):
 def test_mps_shim_matches_original_on_cpu():
     mod = importlib.import_module('transformers.models.d_fine.modeling_d_fine')
     orig = mod.build_2d_sinusoidal_position_embedding
+    cpu = torch.device('cpu')         # newer transformers read device.type
     expected = orig(height=4, width=6, embed_dim=16, temperature=10000,
-                    device='cpu', dtype=torch.float32)
+                    device=cpu, dtype=torch.float32)
     _patch_mps_position_embeddings()
     _patch_mps_position_embeddings()                     # idempotent
     patched = mod.build_2d_sinusoidal_position_embedding
     assert getattr(patched, '_cpu_shim', False)
     got = patched(height=4, width=6, embed_dim=16, temperature=10000,
-                  device='cpu', dtype=torch.float32)
+                  device=cpu, dtype=torch.float32)
     assert got.dtype == torch.float32
     assert torch.allclose(got, expected)

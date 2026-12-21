@@ -48,7 +48,12 @@ def _patch_mps_position_embeddings():
     embeddings in float64 on the input's device, and MPS has no float64. Build
     them on CPU instead and move the result over. It's a few KB, and the call
     is cached per feature-map size, so this costs nothing per frame.
+
+    transformers >= 5.27 handles MPS itself (it falls back to float32 there)
+    and reads `device.type`, so the shim must pass a torch.device, not a str.
+    On those versions the shim is harmless: it still computes in float64.
     """
+    cpu = torch.device('cpu')
     for modname in ('transformers.models.d_fine.modeling_d_fine',
                     'transformers.models.rt_detr_v2.modeling_rt_detr_v2',
                     'transformers.models.rt_detr.modeling_rt_detr'):
@@ -61,7 +66,8 @@ def _patch_mps_position_embeddings():
             continue
 
         def shim(*args, device=None, _orig=orig, **kwargs):
-            return _orig(*args, device='cpu', **kwargs).to(device)
+            out = _orig(*args, device=cpu, **kwargs)
+            return out if device is None else out.to(device)
 
         shim._cpu_shim = True
         mod.build_2d_sinusoidal_position_embedding = shim
