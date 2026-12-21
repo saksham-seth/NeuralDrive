@@ -252,6 +252,8 @@ with a TTC / median relative error / median bias (+ = later than the truth).
 | **Both, the later one (what the warning uses)** | **89% / 9% / +6%** | **75% / 12% / +11%** | **47% / 17% / +9%** |
 | Same, with box noise | 88% / 14% / +9% | 74% / 18% / +13% | 44% / 25% / +14% |
 
+![Estimated against true time to collision on KITTI tracking, for range rate, box expansion and both](docs/assets/ttc_kitti.png)
+
 - **TTC does not depend on the camera calibration.** Box expansion gives identical numbers
   under the road-plane oracle, self-calibration and the 90° FOV guess; the agreed TTC moves by
   at most 2 points. Distance needs the FOV, time to collision does not.
