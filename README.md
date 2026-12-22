@@ -33,9 +33,9 @@ Two things to know when reading these numbers:
 
 - **Distances assume the camera's field of view is known.** Its height and horizon are estimated
   from the traffic in the video. Guessing the field of view barely changes time to collision.
-- **"From the detector" is the whole system**, running on images as it does in the demo. "Labelled"
-  swaps the detector for the dataset's own boxes, which shows how much of the error comes from the
-  geometry, tracking and warning logic alone.
+- **"From the detector" means the system found the objects in the images itself**, as it does in the
+  demo. "Labelled" swaps the detector for the dataset's own boxes, which shows how much of the error
+  comes from the geometry, tracking and warning logic alone.
 
 Protocols, full tables and ablations are in **[docs/EVALUATION.md](docs/EVALUATION.md)**.
 
@@ -73,9 +73,9 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   intervals covered only 82% of vehicles on Cityscapes. Calibrating on both cameras, and keeping
   the wider of the two results, brought that to 90.9%.
 - **Box growth beats distance for time to collision.** On labelled boxes its median error is 4–5%
-  below 4 s, against 17–23% for distance over closing speed. Requiring both cues still pays off: with detector-like
-  noise, false warnings fall to 11, from 18 with distance alone and 14 with box growth alone, and it
-  catches 23 of the 26 events against 24 and 23.
+  below 4 s, against 17–23% for distance over closing speed. Requiring both cues still pays off:
+  with detector-like noise, false warnings fall to 11, from 18 with distance alone and 14 with box
+  growth alone, and it catches 23 of the 26 events against 24 and 23.
 - **The real detector adds false warnings.** It catches as many events as the labelled boxes do, but
   false warnings go from 5 to 22. Judging by the frame where each one starts, eight are cars or
   people mostly hidden behind something else, and three are not road users at all (a garage wall, a

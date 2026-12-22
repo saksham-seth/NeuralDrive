@@ -23,6 +23,9 @@ export class Clip {
   constructor(data) {
     Object.assign(this, data);
     this.dt = this.stride / this.fps;                    // seconds between processed frames
+    // Our own hood takes a few frames to be found, but it was there from the start
+    const found = this.frames.findIndex(f => f.hood != null);
+    for (let i = 0; i < found; i++) this.frames[i].hood = this.frames[found].hood;
   }
   get duration() { return Math.max(this.frames.length - 1, 1) * this.dt; }
   at(t) {
