@@ -120,7 +120,8 @@ $('overlay').addEventListener('click', e => {
 // ---- clips
 
 const cache = {};
-const load = name => cache[name] ??= fetch(`samples/${name}.json`).then(r => { if (!r.ok) throw Error(`samples/${name}.json: ${r.status}`); return r.json(); }).then(d => new Clip(d));
+const load = name => cache[name] ??= fetch(`samples/${name}.json`).then(r => { if (!r.ok) throw Error(`samples/${name}.json: ${r.status}`); return r.json(); }).then(d => new Clip(d))
+  .catch(e => { delete cache[name]; throw e; });       // so that a second try asks again
 
 function show(clip, src, poster) {
   Object.assign(state, { clip, live: null, t: 0, pinned: null, hover: {} });
@@ -130,6 +131,8 @@ function show(clip, src, poster) {
   if (calm) paused(); else video.play().catch(paused);
   redraw();
 }
+
+video.addEventListener('error', () => fail('The video did not load. Check your connection and try again.'));
 
 function press(name) { for (const b of $('samples').children) b.setAttribute('aria-pressed', b.dataset.name === name); }
 async function sample(name) {
@@ -232,4 +235,6 @@ function reason(text) {
 for (const c of ['scene', 'world', 'timeline']) new ResizeObserver(redraw).observe($(c));
 document.fonts?.ready.then(redraw);
 fetch('setup').then(r => r.json()).then(s => { $('max-seconds').textContent = s.max_seconds; $('history').hidden = !s.history; }).catch(() => {});
+// The other clips' numbers, once the first one plays: a click then answers at once
+video.addEventListener('canplay', () => { for (const [name] of SAMPLES) load(name).catch(() => {}); }, { once: true });
 sample(SAMPLES[0][0]);
