@@ -1,6 +1,6 @@
 # The collision warning end to end on KITTI tracking
 
-Generated 2026-12-22 08:28 UTC by `scripts/evaluate_kitti_fcw.py`. 21 training sequences, 8008 images at 10 Hz (13.3 min). Boxes from D-FINE, occluders from SegFormer, horizon and camera height estimated online; the labels are used only for scoring. Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`.
+Generated 2026-12-22 09:02 UTC by `scripts/evaluate_kitti_fcw.py`. 21 training sequences, 8008 images at 10 Hz (13.3 min). Boxes from D-FINE, occluders from SegFormer, horizon and camera height estimated online; the labels are used only for scoring. Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`.
 
 ## Warning
 
@@ -8,9 +8,9 @@ Generated 2026-12-22 08:28 UTC by `scripts/evaluate_kitti_fcw.py`. 21 training s
 |---|---|---|---|---|---|---|---|---|---|
 | detector | given | 26 | 23 (88%) | +0.1 s | 37 | 17 | 2 | 18 | 80.9 |
 | detector | unknown | 26 | 23 (88%) | -0.1 s | 38 | 17 | 2 | 19 | 85.4 |
-| labelled | given | 26 | 23 (88%) | -0.1 s | 23 | 15 | 3 | 5 | 22.5 |
+| labelled | given | 26 | 23 (88%) | -0.1 s | 24 | 15 | 3 | 6 | 27.0 |
 | labelled + noise | given | 26 | 23 (88%) | -0.5 s | 32 | 16 | 5 | 11 | 49.6 |
-| labelled | unknown | 26 | 23 (88%) | -0.1 s | 20 | 15 | 2 | 3 | 13.5 |
+| labelled | unknown | 26 | 23 (88%) | -0.1 s | 21 | 15 | 2 | 4 | 18.0 |
 | labelled + noise | unknown | 26 | 23 (88%) | -0.5 s | 34 | 16 | 4 | 14 | 63.1 |
 
 ### Field of view given
@@ -104,11 +104,11 @@ Closing objects, by true TTC. Available = share of labelled object-frames with a
 |---|---|---|---|---|
 | given | vehicles | 93% / 10% / +9% (n=3488) | 83% / 16% / +12% (n=3580) | 57% / 19% / +10% (n=3180) |
 | given | vehicles, in the lane | 100% / 13% / +11% (n=88) | 86% / 25% / +23% (n=228) | 54% / 14% / +7% (n=499) |
-| given | people, cyclists | 67% / 21% / +20% (n=619) | 60% / 19% / +19% (n=1272) | 28% / 24% / -1% (n=1986) |
+| given | people, cyclists | 67% / 23% / +23% (n=671) | 60% / 20% / +19% (n=1388) | 28% / 23% / -1% (n=2030) |
 | given | people, cyclists, in the lane | 72% / 18% / +18% (n=29) | 61% / 25% / +25% (n=227) | 18% / 20% / +7% (n=685) |
 | unknown | vehicles | 93% / 10% / +9% (n=3488) | 83% / 16% / +11% (n=3580) | 58% / 19% / +10% (n=3180) |
 | unknown | vehicles, in the lane | 100% / 13% / +12% (n=88) | 86% / 24% / +22% (n=228) | 55% / 12% / +7% (n=499) |
-| unknown | people, cyclists | 67% / 21% / +20% (n=619) | 60% / 19% / +17% (n=1272) | 28% / 24% / -1% (n=1986) |
+| unknown | people, cyclists | 67% / 22% / +21% (n=671) | 60% / 19% / +17% (n=1388) | 28% / 24% / -2% (n=2030) |
 | unknown | people, cyclists, in the lane | 72% / 17% / +17% (n=29) | 60% / 25% / +25% (n=227) | 18% / 22% / +7% (n=685) |
 
 ## Distance to vehicles

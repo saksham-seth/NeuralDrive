@@ -71,12 +71,14 @@ def hfov_from_calib(P2, width) -> float:
     return math.degrees(2 * math.atan(width / (2 * P2[0, 0])))
 
 
-def replay(path, hfov_deg):
-    """The warning pipeline on saved detections, as DriveEngine runs it.
+def replay(path, hfov_deg, tracker=None):
+    """The warning pipeline on saved detections, as DriveEngine runs it, or with
+    another tracker (scripts/evaluate_kitti_tracking.py).
     Returns ([(tracked objects, warning dict)] per frame, (H, W))."""
     with np.load(path) as z:
         size, frame, seg, box, cls, score = (z[k] for k in ('size', 'frame', 'seg', 'box', 'cls', 'score'))
     pipe = WarningPipeline(hfov_deg=hfov_deg)
+    pipe.tracker = tracker or pipe.tracker
     pipe.reset(frame_dt=FRAME_DT_S)
     H, W = int(size[0]), int(size[1])
     out = []

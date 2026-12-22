@@ -36,7 +36,8 @@ MAIN = [
       'KITTI, labelled boxes: 4.4-15.2%']),
     ('Tracker', ['ByteTrack association; per object a range Kalman',
                  'filter and a box-scale Kalman filter'],
-     ['sample clips: filter consistency (no ground truth)']),
+     ['KITTI tracking, detector boxes: HOTA 69.9 for cars,',
+      '45.7 for pedestrians']),
     ('Time to collision, measured twice', ['range / closing speed, and box expansion;',
                                            'the later of the two, only when both agree'],
      ['KITTI tracking, detector boxes: 10 / 16 / 19% median',
@@ -44,7 +45,7 @@ MAIN = [
     ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
      ['KITTI tracking, detector boxes: 23 of 26 events, 18 false',
-      'in 13.3 min (5 false with labelled boxes)']),
+      'in 13.3 min (6 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines
 SIDE = [

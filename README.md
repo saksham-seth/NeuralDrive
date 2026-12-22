@@ -26,7 +26,8 @@ against ground truth on public driving datasets.
 | | 13% / 25% / 14% for vehicles in the lane | same | from the detector |
 | | 9% / 12% / 17% for all closing vehicles | same | labelled |
 | **Collision warning** | catches 23 of 26 events, with 18 false warnings in 13.3 minutes | KITTI tracking | from the detector |
-| | catches the same number, with 5 false warnings | same | labelled |
+| | catches the same number, with 6 false warnings | same | labelled |
+| **Tracking** | cars 69.9 HOTA, 78.0 MOTA; pedestrians 45.7 HOTA, 25.4 MOTA | KITTI tracking, middle 2:1 of the image | from the detector |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
 Two things to know when reading these numbers:
@@ -74,10 +75,10 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   the wider of the two results, brought that to 90.9%.
 - **Box growth beats distance for time to collision.** On labelled boxes its median error is 4–5%
   below 4 s, against 17–23% for distance over closing speed. Requiring both cues still pays off:
-  with detector-like noise, false warnings fall to 11, from 18 with distance alone and 14 with box
+  with detector-like noise, false warnings fall to 11, from 19 with distance alone and 15 with box
   growth alone, and it catches 23 of the 26 events against 24 and 23.
 - **The real detector adds false warnings.** It catches as many events as the labelled boxes do, but
-  false warnings went from 5 to 22. The largest group, eight of them, were cars or people mostly
+  false warnings went from 6 to 22. The largest group, nine of them, were cars or people partly
   hidden behind something else: the box holds only the visible part, so it ends too high and grows as
   more comes into view, which looks like an approach. Setting such boxes aside, with thresholds
   chosen on Cityscapes, brought the 22 down to 18 without losing an event.
@@ -116,7 +117,9 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
   KITTI recording days.
 - **The road is assumed flat.** Hills and hard braking shift the horizon faster than the
   calibration follows.
-- **Tracking has no ground-truth score yet.** It was checked on three unlabelled clips.
+- **People are tracked much less reliably than cars.** About four in ten of the person boxes match no
+  labelled pedestrian. Many follow road signs, beacons or shop displays that the detector itself is
+  unsure about.
 - **It runs offline**, at about 0.22 s per frame on an Apple M3 Pro.
 
 ## Try it
@@ -163,6 +166,7 @@ python scripts/evaluate_kitti.py              # distance, KITTI
 python scripts/calibrate_range_intervals.py   # distance intervals
 python scripts/evaluate_kitti_ttc.py          # time to collision and warning, labelled boxes
 python scripts/evaluate_kitti_fcw.py          # the same with the detector
+python scripts/evaluate_kitti_tracking.py     # tracking (after the line above)
 python scripts/evaluate.py                    # detection and segmentation
 ```
 

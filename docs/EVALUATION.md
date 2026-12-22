@@ -207,7 +207,7 @@ number of object-frames in brackets.
 | Range rate (range filter) | 94% / 17% / +3% | 84% / 23% / +6% | 69% / 33% / −5% |
 | Box expansion (scale filter) | 90% / 4% / +1% | 80% / 5% / +2% | 53% / 8% / +1% |
 | **Both, the later one (what the warning uses)** | **89% / 9% / +6%** | **75% / 12% / +11%** | **47% / 17% / +9%** |
-| Same, with box noise | 88% / 13% / +9% | 74% / 18% / +13% | 44% / 25% / +14% |
+| Same, with box noise | 88% / 13% / +9% | 74% / 19% / +13% | 44% / 25% / +14% |
 | Both, vehicles in the lane only | 97% / 14% / +1% (87) | 78% / 18% / +17% (225) | 47% / 16% / +1% (495) |
 
 ![Estimated against true time to collision on KITTI tracking, for distance over closing speed, box growth and both](assets/ttc_kitti.png)
@@ -232,16 +232,20 @@ stays clear (± 0.5 s).
 
 | Warning from | Hits (of 26) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
 |---|---|---|---|---|
-| **Both cues (shipped)** | **23 (88%)** | **−0.1 s** | **5** | **23 hits, 11 false** |
-| Range rate alone | 24 | −0.5 s | 9 | 24 hits, 18 false |
-| Box expansion alone | 23 | −0.5 s | 4 | 23 hits, 14 false |
+| **Both cues (shipped)** | **23 (88%)** | **−0.1 s** | **6** | **23 hits, 11 false** |
+| Range rate alone | 24 | −0.5 s | 10 | 24 hits, 19 false |
+| Box expansion alone | 23 | −0.5 s | 5 | 23 hits, 15 false |
 
 Three more warnings (five with noise) came while the truth was at caution level, and count as neither.
-Of the 11 false warnings with box noise, 6 came from one drive (0019). It has few cars to calibrate
+Of the 6 false warnings, 2 were cars just outside the lane edge and 4 were people beside the road that
+the calibration placed in the lane. Of the 11 false warnings with box noise, 6 came from one drive (0019). It has few cars to calibrate
 from, so distances read 31% short, and people on the pavement landed in the lane. Two were pedestrians
 ahead whose TTC read 2.3 and 2.5 s against a true 13 and 6.5 s, two were cars just outside the lane
 edge, and one came at the start of a track. With the true road plane there were 2 false warnings
-(5 with noise).
+(7 with noise).
+
+KITTI's tracking labels call seated people `Person`, not `Person_sitting` as its documentation does. An
+earlier version of this page missed those 676 labels and gave 5 false warnings instead of 6.
 
 ### With the detector
 
@@ -264,7 +268,7 @@ drives, so the second run is not a fully independent test. No other rule or thre
 | Detector | guessed (90°) | 23 | −0.1 s | 38 | 19 |
 | Detector, without the hidden-object rule | given | 23 | +0.1 s | 43 | 22 |
 | Detector, without the hidden-object rule | guessed (90°) | 23 | +0.1 s | 44 | 23 |
-| Labelled | given | 23 | −0.1 s | 23 | 5 |
+| Labelled | given | 23 | −0.1 s | 24 | 6 |
 | Labelled, with box noise | given | 23 | −0.5 s | 32 | 11 |
 
 Two of the 37 came while the truth was at caution level, and count as neither.
@@ -275,7 +279,7 @@ Time to collision, field of view given. A missed detection counts as no estimate
 |---|---|---|---|
 | Vehicles | 93% / 10% / +9% (3,488) | 83% / 16% / +12% (3,580) | 57% / 19% / +10% (3,180) |
 | Vehicles in the lane | 100% / 13% / +11% (88) | 86% / 25% / +23% (228) | 54% / 14% / +7% (499) |
-| People and cyclists | 67% / 21% / +20% (619) | 60% / 19% / +19% (1,272) | 28% / 24% / −1% (1,986) |
+| People and cyclists | 67% / 23% / +23% (671) | 60% / 20% / +19% (1,388) | 28% / 23% / −1% (2,030) |
 
 Without the hidden-object rule the errors were 11% / 17% / 20% for vehicles and 17% / 27% / 14% in the
 lane, with estimates for 94% / 85% / 61% of vehicles. Part of the gain comes from giving no estimate for
@@ -288,8 +292,8 @@ The tracked distance to vehicles has a median error of 8% / 6% / 7% / 9% at 0–
 
 | Cause | First run | With the hidden-object rule |
 |---|---|---|
-| A car or person partly hidden behind something else, so its box ends well above the road | 8 | 4 |
-| Not a road user: a garage wall, a road-works beacon, café chairs | 3 | 3 |
+| A car or person partly hidden behind something else, so its box ends well above the road | 9 | 5 |
+| Not a road user: a garage wall, a road-works beacon | 2 | 2 |
 | Really within 2.5 s, but 2.1–2.3 m from the centre instead of under 1.8 m | 3 | 3 |
 | A car or cyclist 4–8 m to the side, placed in the lane by mistake | 3 | 1 |
 | Bicycles standing at the roadside | 2 | 3 |
@@ -301,12 +305,15 @@ Seven of the first 22 are gone and three are new, all three in the crowded pedes
 warning.
 
 The labelled boxes never show the first two kinds, as KITTI outlines the whole of a partly hidden car
-and does not label walls. They account for 7 of the 18, about half of what is left of the gap to 5.
+and does not label walls. They account for 7 of the 18, more than half of what is left of the gap to 6.
 
 A second rule was tried and dropped: no warning about an object that the segmentation does not see in
-most of its frames. It removed none of the 22. The segmentation also took the café chairs for a person
-and, for its first 32 frames, the garage wall for a vehicle, and the beacon was too small to judge. It
-was not adjusted, as that would have meant tuning on this test.
+most of its frames. It removed none of the 22. For its first 32 frames the segmentation also took the
+garage wall for a vehicle, and the beacon was too small to judge. The rule was not adjusted, as that
+would have meant tuning on this test.
+
+An earlier version of this page listed one warning as café chairs. KITTI's labels and a closer look show
+people seated at the table with their legs hidden, so it now counts as partly hidden.
 
 **The 3 missed events** are short (1–4 frames) and at the edge of the rule: each object is 1.5–1.7 m
 from the centre, and two have a true TTC of 2.4–2.5 s.
@@ -347,6 +354,55 @@ Cityscapes val, 500 images. `scripts/evaluate.py`, per-class tables in
 
 ## Tracking
 
+### Against KITTI's labels
+
+The detector's boxes on the 21 KITTI tracking drives go through the demo's tracker, and the result is
+scored for KITTI's two classes. HOTA ([Luiten et al. 2021](https://arxiv.org/abs/2009.07736)) combines
+how many objects are found (DetA) with how well each keeps one identity (AssA). MOTA counts misses,
+false boxes and identity changes, and IDF1 scores the best pairing of true and tracked identities.
+
+`scripts/evaluate_kitti_tracking.py`, with every drive, in
+[`results/tracking/kitti_tracking.md`](../results/tracking/kitti_tracking.md).
+
+| | HOTA | DetA | AssA | MOTA | IDF1 | Identity changes | Tracked for over 80% of their time |
+|---|---|---|---|---|---|---|---|
+| Cars (18,689 boxes) | 69.9 | 66.3 | 74.5 | 78.0 | 84.6 | 140 | 372 of 489 |
+| Pedestrians (8,485 boxes) | 45.7 | 39.7 | 54.1 | 25.4 | 60.6 | 105 | 90 of 152 |
+
+**These are not comparable with the KITTI leaderboard.** Only the middle 2:1 part of the image is scored,
+as the demo sees no more. The detector also calls riders people, so a person box on a cyclist counts
+neither way; counted as false, pedestrians get 45.1 HOTA and 21.8 MOTA. Otherwise the rules are KITTI's
+([`evaluation/kitti_mot.py`](../evaluation/kitti_mot.py)). The metrics are implemented here from the
+published definitions and tested on cases worked out by hand and against a brute-force version. They have
+not been compared with the output of the official scorer, TrackEval; `--export` writes files it can read.
+
+The tracker's settings were not chosen on these drives. The same detections through simpler versions:
+
+| | Cars: HOTA / MOTA / identity changes | Pedestrians |
+|---|---|---|
+| **The tracker** | **69.9 / 78.0 / 140** | **45.7 / 25.4 / 105** |
+| Without the low-score boxes | 70.3 / 79.6 / 132 | 48.3 / 41.7 / 96 |
+| Without enlarging small boxes to match them | 69.8 / 78.0 / 162 | 46.8 / 30.6 / 103 |
+| Without predicting where a box will be | 69.9 / 77.4 / 181 | 43.8 / 25.3 / 152 |
+| Without picking up objects lost for up to 1.5 s | 69.4 / 77.9 / 153 | 45.8 / 27.0 / 111 |
+| Without all four | 69.2 / 79.1 / 243 | 45.0 / 43.3 / 179 |
+| The tracker's boxes with perfect identities | 72.4 / 78.8 / 0 | 48.0 / 27.0 / 0 |
+
+- **Detection limits the score more than association does.** Perfect identities would add only 2.5
+  points of HOTA for cars and 2.3 for pedestrians.
+- **Using low-score boxes hurts here.** ByteTrack keeps a track going on boxes the detector is unsure
+  about. For people that also keeps false ones going: 4,172 person boxes match no pedestrian, and about
+  1,700 of those have nothing labelled near them. In the 12 longest such tracks these are mostly road signs,
+  beacons, shop displays and a parked scooter, with a few that may be people KITTI did not label. The
+  setting was left alone, as changing it now would mean tuning on this test.
+- **Predicting motion helps most with identities**, with 41 fewer changes for cars and 47 for pedestrians.
+  Enlarging small boxes saves 22 for cars but costs pedestrians a point of HOTA.
+- **Identities change mostly between neighbours and behind other objects.** Of the 140 changes for cars,
+  48 came with the old identity moving to a neighbour and 41 after the car was mostly hidden. For
+  pedestrians it was 43 and 28 of 105, and 45 of the 105 were in the crowded drive 0019.
+
+### Filter consistency on the sample clips
+
 The sample clips have no tracking ground truth, so these are proxies for fragmentation and filter
 consistency, not accuracy. NIS (normalised innovation squared) compares the position filter's
 surprises with the noise it expects; for a consistent filter its mean is 2.
@@ -373,9 +429,9 @@ more noise than it sees.
 - **Flat road.** Braking and hills shift the true horizon, and the online estimate lags.
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of cars:
   0.3–1.2 m). Pedestrians get none, as there are no 3D pedestrian labels to fit it on.
-- **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car they
+- **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car
   the boxes are compared instead, which needs both objects to be detected and most of the lower edge
-  to be covered. Partly hidden cars and people still cause about a fifth of the false warnings.
+  to be covered. Partly hidden cars and people still cause over a quarter of the false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 64%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
@@ -393,10 +449,10 @@ redistributed, so they are not in this repository.
 | [Cityscapes](https://www.cityscapes-dataset.com/downloads/) | `gtFine_trainvaltest.zip`, `leftImg8bit_trainvaltest.zip` | `data/cityscapes/` | `evaluate.py` |
 | Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py` |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
-| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for the second script | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py` |
+| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for `evaluate_kitti_fcw.py`, whose saved detections the tracking script reads | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py`, `evaluate_kitti_tracking.py` |
 
 Each script writes a Markdown and a JSON file to `results/`, and most accept `--limit N` for a
-quick check. The distance and time-to-collision evaluations take about a minute each on an Apple
+quick check. The distance, time-to-collision and tracking evaluations take about a minute each on an Apple
 M3 Pro, the interval calibration about 10, and the segmentation benchmark about 25. The warning test
 with the detector takes about an hour the first time. It saves the networks' output, so scoring it
 again takes under a minute.
@@ -428,6 +484,7 @@ this way.
 - Putting objects in perspective: [Hoiem, Efros & Hebert, CVPR 2006](https://dhoiem.cs.illinois.edu/projects/pop/)
 - ByteTrack: [Zhang et al., ECCV 2022](https://arxiv.org/abs/2110.06864)
 - C-BIoU tracker: [Yang et al., WACV 2023](https://arxiv.org/abs/2211.14317)
+- HOTA: [Luiten et al., IJCV 2021](https://arxiv.org/abs/2009.07736)
 - KITTI: [Geiger, Lenz & Urtasun, CVPR 2012](https://www.cvlibs.net/datasets/kitti/)
 - Multi-task loss weighting: [Kendall, Gal & Cipolla, CVPR 2018](https://arxiv.org/abs/1705.07115)
 - Cityscapes: [Cordts et al., CVPR 2016](https://www.cityscapes-dataset.com)

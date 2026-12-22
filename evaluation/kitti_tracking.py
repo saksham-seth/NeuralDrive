@@ -48,8 +48,10 @@ VZ_MIN_POINTS = 5
 
 # KITTI type -> pipeline class. COCO has no rider: a cyclist is a bicycle to the
 # pipeline (detector.CLASS_GROUP 'two_wheeler'). 'Misc' and 'DontCare' are skipped.
+# The devkit calls seated people 'Person_sitting'; the label files say 'Person'.
 TRACKING_TO_PIPELINE = {'Car': 'car', 'Van': 'car', 'Truck': 'truck', 'Tram': 'train',
-                        'Pedestrian': 'person', 'Person_sitting': 'person', 'Cyclist': 'bicycle'}
+                        'Pedestrian': 'person', 'Person': 'person', 'Person_sitting': 'person',
+                        'Cyclist': 'bicycle'}
 PIPELINE_CLASS_ID = {n: i for i, n in enumerate(
     ['person', 'rider', 'car', 'truck', 'bus', 'train', 'motorcycle', 'bicycle'])}
 
@@ -236,7 +238,7 @@ PRIOR_HFOV, PRIOR_HEIGHT = 90.0, 1.35
 MIN_HEIGHT_PX = 15.0          # source pixels (~10 px in the model frame)
 MAX_OCCLUDED = 1
 ROAD_PLANE_Z = (3.0, 80.0)
-VULNERABLE = ('Pedestrian', 'Person_sitting', 'Cyclist')
+VULNERABLE = ('Pedestrian', 'Person', 'Person_sitting', 'Cyclist')
 RANGE_BINS = ((0.0, 10.0), (10.0, 20.0), (20.0, 40.0), (40.0, math.inf))
 
 
