@@ -58,6 +58,7 @@ _UNSURE_RGB = _ramp((42, 46, 45), (255, 199, 44))
 # Distances at which the road's edges are measured, and how much a new frame moves them
 ROAD_Z = (5, 7, 9, 12, 15, 20, 25, 30, 40, 50)
 ROAD_ALPHA = 0.15
+BESIDE = 0.03             # the strip next to the road, as a share of the width: if it is a vehicle, the edge is behind it
 OUTLINE_POINTS = 65       # of our own hood, evenly across the picture
 
 
@@ -92,7 +93,7 @@ def _road_edges(seg, camera, rows_min=30):
     """
     {distance: (left, right)} of the road, in metres from the camera's axis:
     the 5th and 95th percentile of the road pixels on the row that far away.
-    An edge outside the picture is None.
+    An edge outside the picture, or hidden by a vehicle, is None.
     """
     edges, (h, w) = {}, seg.shape
     lens = Lens(camera['cx'], camera['cy'], w / 2, camera['bend'])
@@ -109,7 +110,12 @@ def _road_edges(seg, camera, rows_min=30):
             continue
         lo, hi = np.percentile(columns[road], (5, 95))
         to_x = lambda c: (c - camera['cx']) * z / camera['f']
-        edges[z] = (to_x(lo) if u[road[0]] > 0.01 * w else None, to_x(hi) if u[road[-1]] < 0.99 * w else None)
+        row, beyond = seg[v[seen], u[seen]], round(BESIDE * w)
+        ends = np.flatnonzero(row == 0)[[0, -1]]
+        hidden = [np.isin(side, CLASS_GROUPS['vehicle'][1]).mean() > 0.5 if len(side) else False
+                  for side in (row[max(0, ends[0] - beyond):ends[0]], row[ends[1] + 1:ends[1] + 1 + beyond])]
+        edges[z] = (to_x(lo) if u[road[0]] > 0.01 * w and not hidden[0] else None,
+                    to_x(hi) if u[road[-1]] < 0.99 * w and not hidden[1] else None)
     return edges
 
 

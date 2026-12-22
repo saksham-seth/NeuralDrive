@@ -79,6 +79,17 @@ def test_road_edges_are_the_same_through_a_lens_that_bends_the_picture():
         assert a[0] == b[0] and a[1:] == pytest.approx(b[1:], abs=0.02 * a[0])
 
 
+def test_a_car_beside_us_does_not_move_the_edge_of_the_road():
+    packer, before = ClipPacker(), None
+    for _ in range(30):
+        before = packer.pack(_result())['road']
+    beside = _result()
+    beside['seg'][90:, 300:460] = 13
+    for _ in range(30):
+        after = packer.pack(beside)['road']
+    assert [r[2] for r in after] == [r[2] for r in before]
+
+
 def test_road_edge_out_of_view_is_taken_from_further_out():
     result = _result(road=(0, 512))
     result['seg'][101:140, :150] = 10                    # the left edge shows only far away
