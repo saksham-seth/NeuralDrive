@@ -4,6 +4,7 @@ import { Timeline } from './timeline.js';
 import { World } from './world.js';
 
 const CLIENT = 'https://cdn.jsdelivr.net/npm/@gradio/client@2.3.1/dist/index.min.js';
+const SILENCE = 120_000;    // ms without an answer after which a clip counts as lost; writing a long one's video takes a while
 const SAMPLES = [['vid2', 'Closing on a slower car'], ['vid3', 'Suburban street'], ['vid1', 'Busy highway']];
 
 const $ = id => document.getElementById(id);
@@ -169,8 +170,8 @@ const say = text => { $('progress').hidden = false; $('progress-text').textConte
 /** Send a clip off and draw each frame's result as it comes back; then play the finished video. */
 async function analyse(file, lens) {
   state.job?.cancel();
-  let over = false;
-  const job = state.job = { cancel() { over = true; this.stop?.(); } };
+  let over = false, quiet;
+  const job = state.job = { cancel() { over = true; clearTimeout(quiet); this.stop?.(); } };
   const back = state.want ?? SAMPLES[0][0];
   const end = message => { if (state.job === job) { state.job = null; $('progress').hidden = true; if (state.live) sample(back); if (message) fail(message); } };
   $('cancel').onclick = () => { job.cancel(); end(); };
@@ -183,18 +184,21 @@ async function analyse(file, lens) {
     if (over) return;
     const run = app.submit('/analyse', { video: sent, lens_deg: lens });
     job.stop = () => run.cancel();
+    // A connection that breaks without a word would leave the page waiting for ever. Frames come several a second
+    const heard = () => { clearTimeout(quiet); if (state.live) quiet = setTimeout(() => { job.cancel(); end('The connection was lost. Try again.'); }, SILENCE); };
     for await (const m of run) {
       if (over) return;
       if (m.type === 'status') {
         if (m.stage === 'error') throw Error(m.message || 'The server stopped');
         if (m.stage === 'pending' && !state.live) say(m.position > 0 ? `${m.position} ahead of you in the queue` : 'Waiting to start');
-      } else if (m.type === 'data') await update(m.data[0], over);
+      } else if (m.type === 'data') await update(m.data[0]);
       if (m.type === 'data' && m.data[0].video) { state.job = null; return; }
+      heard();
     }
     throw Error('The server stopped before it was done');
   } catch (e) {
     if (!over) end(reason(String(e?.message ?? e)));
-  }
+  } finally { clearTimeout(quiet); }
 }
 
 async function update(m) {
