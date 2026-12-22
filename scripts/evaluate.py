@@ -1,5 +1,5 @@
 """
-Phase 0 benchmark: measure what the pipeline ACTUALLY does on Cityscapes val.
+Segmentation and detection on Cityscapes val, run exactly as the pipeline runs them.
 
 Segmentation (19 classes, ignore 255), two protocols:
   standard : predictions upsampled to the full 1024x2048 label resolution
@@ -26,7 +26,7 @@ Usage:
   python scripts/evaluate.py --root data/cityscapes --limit 20 # smoke run
   python scripts/evaluate.py --skip segformer_1024x2048        # skip slow model
   python scripts/evaluate.py --detectors dfine                 # one detector only
-Results: results/phase0/cityscapes_val.json and .md
+Results: results/segmentation_detection/cityscapes_val.json and .md
 """
 
 import argparse
@@ -108,7 +108,7 @@ def upsample_argmax(logits, size):
 
 def to_markdown(res):
     L = []
-    L.append(f"# Phase 0 benchmark: Cityscapes {res['split']} ({res['n_images']} images)\n")
+    L.append(f"# Segmentation and detection: Cityscapes {res['split']} ({res['n_images']} images)\n")
     L.append(f"Run {res['timestamp']} on {res['device']} ({res['machine']}). "
              f"Checkpoint: `{res['checkpoint']}`."
              + "".join(f" Re-run {u['timestamp']}: {', '.join(u['rerun'])}." for u in res.get('updates', []))
@@ -177,7 +177,7 @@ def main():
     ap.add_argument('--skip', nargs='*', default=[], choices=list(SEG_MODELS) + ['det'])
     ap.add_argument('--detectors', nargs='+', default=list(DETECTORS), choices=DETECTORS)
     ap.add_argument('--device', default='auto')
-    ap.add_argument('--out', default='results/phase0')
+    ap.add_argument('--out', default='results/segmentation_detection')
     ap.add_argument('--update', action='store_true',
                     help='re-run only the models selected and keep the others from the existing results file')
     args = ap.parse_args()

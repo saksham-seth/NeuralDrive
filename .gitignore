@@ -17,3 +17,5 @@ results/**/*_first*.md
 data/cityscapes/
 data/kitti/
 debug_outputs/
+# Training previews written by training/trainer.py
+training_viz/

@@ -1,5 +1,5 @@
 """
-Split conformal calibration of range intervals (Phase 3).
+Split conformal calibration of range intervals.
 
 The range estimate carries two kinds of error:
   - frame-to-frame box noise (models/geometry.box_edge_sigma_px), which the

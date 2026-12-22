@@ -29,7 +29,7 @@ object with |x| < 1.8 m and constant-velocity TTC <= 2.5 s), as KITTI has no
 near-collisions: it says whether the pipeline's estimates reach the rule's
 decision, not whether the rule predicts crashes.
 
-Writes results/phase3/ttc_kitti_tracking.{json,md}.
+Writes results/time_to_collision/ttc_kitti_tracking.{json,md}.
 """
 import argparse
 import json
@@ -128,7 +128,7 @@ def to_markdown(res):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[1])
     ap.add_argument('--root', default='data/kitti/tracking')
-    ap.add_argument('--out', default='results/phase3')
+    ap.add_argument('--out', default='results/time_to_collision')
     ap.add_argument('--modes', nargs='+', default=list(MODES), choices=MODES)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--limit', type=int, default=None, help='first N sequences only')

@@ -80,7 +80,7 @@ BOX_EDGE_SIGMA_FRAC = 0.04
 # point, which is what a collision warning needs. Values: median gap between
 # the range from D-FINE's box and from the full (amodal) 3D-box outline, same
 # camera, Cityscapes 3D train, objects under 40 m (scripts/fit_contact_offset.py,
-# results/phase2/contact_offset_train.md). The gap is the same under 20 m and
+# results/distance/contact_offset_train.md). The gap is the same under 20 m and
 # beyond, so it is a distance, not a scale. 'train' (17 objects) is pooled with
 # 'bus'. Persons: no 3D labels to measure on, so 0. Not for boxes that are
 # already projected 3D boxes (KITTI's 2D labels).

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "neuraldrive"
 version = "0.2.0"
-description = "Geometry-grounded monocular dashcam perception: detection, tracking, metric range and time-to-collision from uncalibrated video."
+description = "Forward-collision warning from a single dashcam: detection, tracking, road-plane distance and time to collision."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

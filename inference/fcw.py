@@ -1,5 +1,5 @@
 """
-Forward-collision warning (Phase 3): replaces the old hand-tuned risk score.
+Forward-collision warning.
 
 The warning is about one object: the tracked object in the ego lane with the
 shortest time to collision (TTC), or the nearest one in the lane if none is

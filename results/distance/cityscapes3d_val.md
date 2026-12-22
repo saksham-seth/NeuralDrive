@@ -54,15 +54,15 @@ Vehicles, KITTI-moderate equivalent. Prior: HFOV 90 deg, height 1.35 m. Modes en
 D-FINE recall of eligible vehicles (IoU >= 0.5, threshold 0.5), by true range: 0-10 m 99% (n=104), 10-20 m 99% (n=324), 20-40 m 98% (n=678), 40+ m 85% (n=364), all 95% (n=1470)
 
 
-KITTI-calibrated intervals applied here (a camera they never saw):
+The shipped intervals (models/range_intervals.json: KITTI + Cityscapes train) applied here:
 
 | Mode | Level | all | 0-10 m | 10-20 m | 20-40 m | 40+ m |
 |---|---|---|---|---|---|---|
-| calibrated | 68% | 50.6% (n=1454) | 61.4% (n=114) | 48.2% (n=371) | 49.4% (n=668) | 51.8% (n=301) |
-| calibrated | 90% | 76.5% (n=1454) | 84.2% (n=114) | 71.2% (n=371) | 74.7% (n=668) | 84.4% (n=301) |
-| truefov_selfcal | 68% | 52.6% (n=1455) | 57.3% (n=103) | 51.4% (n=348) | 53.1% (n=651) | 51.6% (n=353) |
-| truefov_selfcal | 90% | 80.5% (n=1455) | 81.6% (n=103) | 76.7% (n=348) | 80.8% (n=651) | 83.3% (n=353) |
-| detected_truefov_raw | 68% | 49.2% (n=1389) | 20.8% (n=77) | 46.1% (n=319) | 52.5% (n=644) | 52.1% (n=349) |
-| detected_truefov_raw | 90% | 78.3% (n=1389) | 51.9% (n=77) | 72.4% (n=319) | 82.5% (n=644) | 81.9% (n=349) |
-| detected_truefov | 68% | 53.1% (n=1389) | 50.0% (n=96) | 53.5% (n=331) | 54.7% (n=631) | 50.8% (n=331) |
-| detected_truefov | 90% | 81.6% (n=1389) | 82.3% (n=96) | 79.2% (n=331) | 82.7% (n=631) | 81.6% (n=331) |
+| calibrated | 68% | 66.2% (n=1454) | 78.9% (n=114) | 64.2% (n=371) | 63.3% (n=668) | 70.1% (n=301) |
+| calibrated | 90% | 86.5% (n=1454) | 94.7% (n=114) | 81.7% (n=371) | 85.0% (n=668) | 92.4% (n=301) |
+| truefov_selfcal | 68% | 68.5% (n=1455) | 72.8% (n=103) | 67.5% (n=348) | 69.1% (n=651) | 67.1% (n=353) |
+| truefov_selfcal | 90% | 89.6% (n=1455) | 94.2% (n=103) | 86.8% (n=348) | 89.2% (n=651) | 91.5% (n=353) |
+| detected_truefov_raw | 68% | 64.9% (n=1389) | 39.0% (n=77) | 58.9% (n=319) | 70.2% (n=644) | 66.2% (n=349) |
+| detected_truefov_raw | 90% | 90.1% (n=1389) | 72.7% (n=77) | 89.3% (n=319) | 91.1% (n=644) | 92.8% (n=349) |
+| detected_truefov | 68% | 69.3% (n=1389) | 75.0% (n=96) | 67.1% (n=331) | 70.8% (n=631) | 66.8% (n=331) |
+| detected_truefov | 90% | 90.9% (n=1389) | 92.7% (n=96) | 89.7% (n=331) | 90.8% (n=631) | 91.5% (n=331) |

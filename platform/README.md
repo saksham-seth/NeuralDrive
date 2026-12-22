@@ -31,8 +31,7 @@ uvicorn api.main:app --port 8000
 celery -A api.worker.celery_app worker --concurrency=1
 ```
 
-Smoke scripts against a running server: `platform/scripts/test_step1_api.py`, `test_step2_full.py`.
-Unit tests live in the repo's `tests/` (`test_api.py`, `test_event_detector.py`); run `pytest` from the root.
+Tests live in the repo's `tests/` (`test_api.py`, `test_event_detector.py`); run `pytest` from the root.
 
 ## Migrations
 
@@ -40,6 +39,7 @@ Unit tests live in the repo's `tests/` (`test_api.py`, `test_event_detector.py`)
 |---|---|
 | 001 | initial tables |
 | 002 | drop `frame_results.scene_type` / `lane_status` and the `LANE_DRIFT` event type (heuristics removed from the pipeline) |
+| 003 | replace `risk_score` with `fcw_level` and `lead_ttc_s`, and the `HIGH_RISK` event type with `FCW_WARNING` |
 
 `platform/` is deliberately not a Python package. Python's standard library has a `platform`
 module that a package of that name would shadow. Put `platform/` on `PYTHONPATH` and import `api`.

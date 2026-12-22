@@ -1,5 +1,5 @@
 """
-Phase 3: calibrated range intervals (split conformal, KITTI + Cityscapes 3D).
+Calibrated range intervals (split conformal, KITTI + Cityscapes 3D).
 
 Data: the KITTI object training labels and calibration (no images needed),
 ground-truth 2D boxes, ranged with the true focal length and the online
@@ -29,7 +29,7 @@ tested on Cityscapes val, whose three cities are in neither. Leave-one-dataset-o
 runs (KITTI -> Cityscapes, Cityscapes -> KITTI) estimate the coverage on a
 camera never seen. Pedestrians stay KITTI-only (Cityscapes 3D has no people).
 
-Writes results/phase3/range_intervals.{json,md}, and models/range_intervals.json
+Writes results/intervals/range_intervals.{json,md}, and models/range_intervals.json
 (the shipped fit, which the pipeline loads).
 
 Usage:
@@ -289,7 +289,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', default='data/kitti')
     ap.add_argument('--devkit', default='data/kitti/devkit_object')
-    ap.add_argument('--out', default='results/phase3')
+    ap.add_argument('--out', default='results/intervals')
     ap.add_argument('--model-out', default='models/range_intervals.json')
     ap.add_argument('--cityscapes', default='data/cityscapes')
     ap.add_argument('--no-cityscapes', action='store_true', help='KITTI only')

@@ -12,7 +12,7 @@ of the wheels.
     python scripts/study_contact_occlusion.py --split train     # ~12 min
     python scripts/study_contact_occlusion.py --split val       # ~2 min
 
--> results/phase2/contact_occlusion_<split>.{json,md}. The rule was proposed
+-> results/distance/contact_occlusion_<split>.{json,md}. The rule was proposed
 looking at val (and at vid2's median wall) and confirmed on train.
 """
 import argparse
@@ -96,7 +96,7 @@ def main():
     ap.add_argument('--root', default='data/cityscapes')
     ap.add_argument('--split', default='train', choices=('train', 'val'))
     ap.add_argument('--limit', type=int, default=None)
-    ap.add_argument('--out', default='results/phase2')
+    ap.add_argument('--out', default='results/distance')
     ap.add_argument('--device', default='mps' if torch.backends.mps.is_available() else 'cpu')
     args = ap.parse_args()
     samples = ev.list_samples(args.root, args.split)[:args.limit]

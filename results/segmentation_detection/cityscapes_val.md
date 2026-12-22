@@ -1,4 +1,4 @@
-# Phase 0 benchmark: Cityscapes val (500 images)
+# Segmentation and detection: Cityscapes val (500 images)
 
 Run 2026-12-21T10:34:35+00:00 on mps (macOS-26.3-arm64-arm-64bit). Checkpoint: `checkpoints/best_model.pt`. Re-run 2026-12-21T10:37:25+00:00: dfine.
 

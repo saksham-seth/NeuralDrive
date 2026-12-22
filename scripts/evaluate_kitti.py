@@ -1,5 +1,5 @@
 """
-Phase 2: how accurate is the pipeline's metric range? (KITTI object benchmark)
+How accurate is the pipeline's metric range? (KITTI object benchmark)
 
 Ground truth: forward distance to each object's nearest bottom corner (the
 point that box-bottom ranging measures; see evaluation/kitti.py). Objects:
@@ -345,7 +345,7 @@ def main():
     ap.add_argument('--modes', nargs='+', default=None, choices=MODES,
                     help="default: all; without training/image_2, all but 'detected'")
     ap.add_argument('--device', default=None, help="for 'detected' (default: mps if available, else cpu)")
-    ap.add_argument('--out', default='results/phase2')
+    ap.add_argument('--out', default='results/distance')
     ap.add_argument('--devkit', default='data/kitti/devkit_object',
                     help='object devkit (its mapping/ folder): calibrate per drive, as per video')
     ap.add_argument('--per-day', action='store_true',

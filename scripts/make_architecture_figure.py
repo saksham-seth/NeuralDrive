@@ -26,31 +26,33 @@ EVAL = '#2c7a4b'
 
 # title, detail lines, measured-on lines
 MAIN = [
-    ('Dashcam video, any resolution', ['crop to 2:1, resize to 256 x 512'], []),
+    ('Dashcam video, any resolution', ['cropped to 2:1'], []),
     ('Detector: D-FINE-M', ['COCO-trained, used zero-shot; the ego hood\'s box is dropped'],
-     ['Cityscapes val: 31.4 AP']),
+     ['Cityscapes val: 31.4 AP, 47.9 AP50']),
     ('Metric range from the box bottom', ['flat road: Z = f h / (y2 - v_h); horizon and camera',
                                           'height self-calibrated from car boxes'],
-     ['KITTI, label boxes: 4.4-15.2% median error by range',
-      'Cityscapes 3D, detector boxes: 7.6-17.5%']),
+     ['median error by distance, field of view known:',
+      'Cityscapes 3D, detector boxes: 7.3-17.5%',
+      'KITTI, labelled boxes: 4.4-15.2%']),
     ('Tracker', ['ByteTrack association; per object a range Kalman',
                  'filter and a box-scale Kalman filter'],
      ['sample clips: filter consistency (no ground truth)']),
     ('Time to collision, measured twice', ['range / closing speed, and box expansion;',
                                            'the later of the two, only when both agree'],
-     ['KITTI tracking: 9 / 12 / 17% median error',
-      'at true TTC 0-2 / 2-4 / 4-8 s; needs no FOV']),
+     ['KITTI tracking, labelled boxes: 9 / 12 / 17% median',
+      'error at true TTC 0-2 / 2-4 / 4-8 s']),
     ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking: 23 of 26 episodes, 5 false in 13 min']),
+     ['KITTI tracking, labelled boxes: 23 of 26 episodes,',
+      '5 false in 13.3 min (11 with box noise)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines
 SIDE = [
     (0, 0, 'MiDaS-small', ['relative depth for the depth', 'panel; never used for distance'], []),
-    (1, 0, 'SegFormer-B2', ['segmentation overlay, road in the', 'bird\'s-eye view, entropy panel'],
+    (1, 0, 'SegFormer-B2', ['overlay and entropy panel; finds boxes', 'whose wheels are hidden (no range used)'],
      ['Cityscapes val: 64.2 mIoU']),
     (2, 2, 'Distance intervals (90%)', ['split conformal on two cameras;', 'shown when the FOV is known'],
-     ['coverage 90.9% / 95.9%', '(new cities / new drives)']),
+     ['coverage 90.9% / 95.9% (new cities /', 'new drives, cameras seen before)']),
 ]
 
 W = 10.0
@@ -96,7 +98,7 @@ def main():
             color=INK, va='top')
     ax.text(MX, H - 0.43, 'green: what each stage was measured on', fontsize=TEXT_PT, color=EVAL,
             style='italic', va='top')
-    ax.text(SX, H - 0.43, 'display, and intervals on the range', fontsize=TEXT_PT, color=MUTED,
+    ax.text(SX, H - 0.43, 'supporting branches', fontsize=TEXT_PT, color=MUTED,
             style='italic', va='top')
 
     tops, top = [], H - 0.75

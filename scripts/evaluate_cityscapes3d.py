@@ -30,8 +30,8 @@ scripts/fit_contact_offset.py, as the engine does):
   detected_truefov_raw  As above without the offset.
   detected_prior    As above with the 90 deg guess: the demo, untouched.
 
-Intervals: the KITTI-calibrated model (models/range_intervals.json) applied
-as is, so its coverage here is a cross-camera test.
+Intervals: the shipped model (models/range_intervals.json) applied
+as is. Its calibration used Cityscapes train, but none of the val cities.
 
 Usage:
   python scripts/evaluate_cityscapes3d.py [--split val] [--limit N] [--no-detector]
@@ -212,7 +212,7 @@ def to_markdown(res, split):
         L.append("\nD-FINE recall of eligible vehicles (IoU >= 0.5, threshold 0.5), by true range: "
                  + ", ".join(f"{k} {100 * r:.0f}% (n={n})" for k, (r, n) in res['detected_recall'].items()) + "\n")
     if 'interval_coverage' in res:
-        L.append("\nKITTI-calibrated intervals applied here (a camera they never saw):\n")
+        L.append("\nThe shipped intervals (models/range_intervals.json: KITTI + Cityscapes train) applied here:\n")
         bins = list(next(iter(next(iter(res['interval_coverage'].values())).values())))
         L.append("| Mode | Level | " + " | ".join(bins) + " |")
         L.append("|---|---|" + "---|" * len(bins))
@@ -231,7 +231,7 @@ def main():
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--no-detector', action='store_true', help='ground-truth-box modes only')
     ap.add_argument('--device', default=None)
-    ap.add_argument('--out', default='results/phase2')
+    ap.add_argument('--out', default='results/distance')
     args = ap.parse_args()
     modes = [m for m in MODES if not (args.no_detector and m in DETECTED)]
     if args.device is None and any(m in DETECTED for m in modes):

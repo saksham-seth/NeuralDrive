@@ -1,5 +1,5 @@
 """
-Calibrated range intervals at run time (Phase 3).
+Calibrated range intervals at run time.
 
 The constants in models/range_intervals.json come from
 scripts/calibrate_range_intervals.py (split conformal; vehicles on KITTI +

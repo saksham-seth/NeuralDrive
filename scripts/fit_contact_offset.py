@@ -121,7 +121,7 @@ def main():
     ap.add_argument('--split', default='train')
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--device', default=None)
-    ap.add_argument('--out', default='results/phase2')
+    ap.add_argument('--out', default='results/distance')
     args = ap.parse_args()
     if args.device is None:
         import torch
