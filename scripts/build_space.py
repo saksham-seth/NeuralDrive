@@ -10,9 +10,11 @@ runs on, taken from `git ls-files` so nothing git-ignored (datasets, results
 in progress) can leak in, and adds the Space's own README (its YAML header
 configures the Space), requirements.txt and packages.txt.
 
-Then, with your own Hugging Face account (create the Space first, SDK Gradio,
-or let the upload create it):
+Then, with your own Hugging Face account. A free account hosts Gradio Spaces
+only on ZeroGPU hardware (zero-a10g), and has to be older than 30 days:
 
+    hf auth login
+    hf repos create neuraldrive --type space --space-sdk gradio --flavor zero-a10g
     hf upload <your-user>/neuraldrive ../neuraldrive-space . --repo-type space
 
 The upload stores the videos through the Hub's large-file storage by itself.
@@ -28,51 +30,57 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Python packages the demo imports, plus the data files they read
-PACKAGES = ('data', 'inference', 'models', 'visualization', 'platform/api')
+PACKAGES = ('data', 'inference', 'models', 'visualization')
 EXTRA = ('demo/app.py', 'LICENSE', 'models/range_intervals.json')
 MEDIA = ('demo/sample_clips/', 'demo/precomputed/')
 
-# Gradio comes from the SDK version in the README header, not from here
+# The versions the demo was tested with. Gradio comes from the SDK version in
+# the README header, not from here.
 REQUIREMENTS = """\
-torch>=2.4
-torchvision>=0.19
-timm>=1.0,<2
-transformers>=5.0,<6
-huggingface-hub>=1.0
-numpy>=1.26
-opencv-python-headless>=4.9
-pillow>=10.0
-matplotlib>=3.8
-tqdm>=4.66
-pandas>=2.2
-sqlalchemy>=2.0.30
+torch==2.13.0
+torchvision==0.28.0
+timm==1.0.28
+transformers==5.14.1
+huggingface-hub==1.24.0
+numpy==2.4.6
+opencv-python-headless==5.0.0.93
+pillow==12.3.0
+matplotlib==3.11.1
+tqdm==4.69.0
+spaces==0.53.0
 """
 
 README = """\
 ---
 title: NeuralDrive
 emoji: 🚗
-colorFrom: blue
-colorTo: red
+colorFrom: gray
+colorTo: blue
 sdk: gradio
 sdk_version: {gradio}
-python_version: "3.11"
+python_version: "3.12"
 app_file: demo/app.py
+suggested_hardware: zero-a10g
 pinned: false
 license: mit
-short_description: Forward-collision warning from any dashcam video
+short_description: Collision warning from a single dashcam
+preload_from_hub:
+  - ustc-community/dfine-medium-obj2coco
+  - nvidia/segformer-b2-finetuned-cityscapes-1024-1024
 ---
 
 # NeuralDrive
 
-Forward-collision warning from a single dashcam: D-FINE detections, distance from the
-ground-plane geometry, ByteTrack-style tracking with Kalman filters, and time to collision
-from two cues that must agree. The three sample clips play instantly (pre-computed). An
-upload is analysed live at 10 Hz: on a CPU the first 6 s (60 frames, several minutes on the
-free hardware; the Space variable `NEURALDRIVE_MAX_FRAMES` changes it), on a GPU up to 15 s.
+Collision warning from a single dashcam. It detects and tracks vehicles and people, estimates their
+distance from the geometry of the road, and warns when the time to collision gets short.
 
-Code, evaluation (Cityscapes, KITTI, KITTI tracking) and limitations:
-https://github.com/saksham-seth/NeuralDrive
+The three samples were analysed in advance and show at once. An uploaded clip is analysed live, up
+to its first 15 s.
+
+Code, method, evaluation and limitations: https://github.com/saksham-seth/NeuralDrive
+
+The code is under the MIT license. The segmentation model (SegFormer) has a non-commercial license
+from NVIDIA.
 """
 
 

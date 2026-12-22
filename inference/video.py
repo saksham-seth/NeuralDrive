@@ -21,12 +21,12 @@ def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
     return stride, min(max_frames, n)
 
 
-def process_video(video_path, engine, max_frames=MAX_FRAMES, progress_callback=None,
-                  target_hz=TARGET_HZ):
+def iter_video(video_path, engine, max_frames=MAX_FRAMES, target_hz=TARGET_HZ):
     """
     Run the engine on every stride-th frame (see `sampling`) from the start of
-    the video. Returns (results, source fps, stride); write_video uses the
-    stride to fill in the frames between.
+    the video. Yields (frames done, frames to do) after each one and returns
+    (results, source fps, stride); write_video uses the stride to fill in the
+    frames between.
     """
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -52,13 +52,25 @@ def process_video(video_path, engine, max_frames=MAX_FRAMES, progress_callback=N
             result = engine.process_frame(rgb)
             results.append(result)
             pbar.update(1)
-            if progress_callback:
-                progress_callback(len(results), n_to_proc)
+            yield len(results), n_to_proc
         frame_num += 1
 
     pbar.close()
     cap.release()
     return results, src_fps, stride
+
+
+def process_video(video_path, engine, max_frames=MAX_FRAMES, progress_callback=None,
+                  target_hz=TARGET_HZ):
+    """iter_video run to the end: (results, source fps, stride)."""
+    steps = iter_video(video_path, engine, max_frames, target_hz)
+    while True:
+        try:
+            done, total = next(steps)
+        except StopIteration as stop:
+            return stop.value
+        if progress_callback:
+            progress_callback(done, total)
 
 
 def interpolate_result(a, b, t, rgb):

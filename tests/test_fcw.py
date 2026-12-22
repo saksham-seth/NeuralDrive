@@ -9,7 +9,7 @@ import pytest
 
 from evaluation import conformal
 from inference.fcw import (CAUTION_TTC_S, HOLD_S, WARNING_TTC_S, ForwardCollisionWarning, agreed_ttc,
-                           cut_by_side, in_path, level_for_ttc, scale_ttc, threat)
+                           cut_by_side, in_path, level_for_ttc, scale_ttc, threat, warning_episodes)
 from models.intervals import load, range_interval
 from visualization.camera import fcw_badge_text
 
@@ -146,3 +146,13 @@ def test_detection_tags_shrink_or_drop_instead_of_overlapping():
     apart = [{'class_name': 'car', 'class_id': 0, 'track_id': i, 'world_z': 20.0,
               'box': [20 + 150 * i, 100, 60 + 150 * i, 130]} for i in range(3)]
     assert [text for _, text, _ in detection_tags(apart)] == ['car #0', 'car #1', 'car #2']
+
+
+def test_warning_episodes_are_the_stretches_with_the_warning_on():
+    levels = [('clear', None), ('warning', 2.4), ('warning', 2.1), ('warning', None), ('caution', 3.0),
+              ('warning', None)]
+    res = [{'fcw': {'level': lv, 'ttc_s': t}} for lv, t in levels]
+    first, last = warning_episodes(res, 0.1)
+    assert (first['start_s'], first['end_s']) == pytest.approx((0.1, 0.4)) and first['min_ttc_s'] == 2.1
+    assert (last['start_s'], last['end_s']) == pytest.approx((0.5, 0.6)) and last['min_ttc_s'] is None
+    assert warning_episodes([], 0.1) == []

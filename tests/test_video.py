@@ -50,3 +50,36 @@ def test_sampling_keeps_the_rate_and_cuts_long_videos():
     assert (stride, n) == (3, 150) and n * stride / 30.0 == 15.0
     assert sampling(5.0, 50) == (1, 50)              # slower than 10 Hz: every frame
     assert sampling(30.0, 0)[1] == 150               # frame count unknown: up to the cap
+
+
+def test_iter_video_reports_progress_and_returns_what_process_video_does(tmp_path):
+    import cv2
+    from inference.video import iter_video, process_video
+
+    path = str(tmp_path / 'clip.mp4')
+    w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), 20.0, (64, 32))
+    for i in range(10):
+        w.write(np.full((32, 64, 3), 10 * i, np.uint8))
+    w.release()
+
+    class Engine:
+        def reset(self, frame_dt):
+            self.dt, self.n = frame_dt, 0
+
+        def process_frame(self, rgb):
+            self.n += 1
+            return self.n
+
+    engine, steps, seen = Engine(), None, []
+    steps = iter_video(path, engine)
+    while True:
+        try:
+            seen.append(next(steps))
+        except StopIteration as stop:
+            out = stop.value
+            break
+    assert seen == [(i, 5) for i in range(1, 6)]                  # 20 fps: every 2nd frame
+    assert out == ([1, 2, 3, 4, 5], 20.0, 2) and engine.dt == pytest.approx(0.1)
+    calls = []
+    assert process_video(path, engine, progress_callback=lambda *a: calls.append(a)) == out
+    assert calls == seen

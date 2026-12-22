@@ -149,3 +149,19 @@ class ForwardCollisionWarning:
                        range_is_bound=bool(obj.get('range_is_bound')),
                        ttc_s=ttc, ttc_range_s=obj.get('ttc_s'), ttc_scale_s=obj.get('ttc_scale_s'))
         return out
+
+
+def warning_episodes(results, dt):
+    """The stretches of a processed video (per-frame engine results, dt seconds
+    apart) with the warning on: [{start_s, end_s, min_ttc_s}]. min_ttc_s is None
+    if no frame in the stretch had a TTC."""
+    episodes, start = [], None
+    for i in range(len(results) + 1):
+        on = i < len(results) and results[i]['fcw']['level'] == 'warning'
+        if on and start is None:
+            start = i
+        elif not on and start is not None:
+            ttcs = [r['fcw']['ttc_s'] for r in results[start:i] if r['fcw'].get('ttc_s') is not None]
+            episodes.append({'start_s': start * dt, 'end_s': i * dt, 'min_ttc_s': min(ttcs, default=None)})
+            start = None
+    return episodes

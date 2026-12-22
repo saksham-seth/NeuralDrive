@@ -22,6 +22,12 @@ class DepthModule:
     def __init__(self, device, model_type="MiDaS_small"):
         self.device = device
 
+        # MiDaS-small loads its backbone through torch.hub from a second
+        # repository without passing trust_repo, so on a first run torch.hub asks
+        # on stdin whether to trust it: a prompt for a person, a crash (EOFError)
+        # on a server. Fetch it here, trusted explicitly.
+        torch.hub.list("rwightman/gen-efficientnet-pytorch", trust_repo=True)
+
         # Load model from torch hub (uses cached version after first download)
         self.model = torch.hub.load(
             "intel-isl/MiDaS", model_type, trust_repo=True
