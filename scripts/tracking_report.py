@@ -28,26 +28,23 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from inference.engine import MODEL_H, MODEL_W
-from models.detector import Detector, is_ego_vehicle
-from models.geometry import (CameraModel, HoodEstimator, HorizonEstimator, box_edge_sigma_px, compute_crop,
-                             contact_offset_m, contact_visible)
-from models.prediction import tracker as tracker_mod
-from models.prediction.tracker import Tracker
-from inference.video import MAX_FRAMES, sampling
 from inference.engine import to_model_frame
+from inference.pipeline import WarningPipeline
+from inference.video import MAX_FRAMES, sampling
+from models.detector import Detector, is_ego_vehicle
+from models.geometry import MODEL_H, MODEL_W, compute_crop
+from models.prediction import tracker as tracker_mod
 from models.segformer_module import SegFormerModule
 
 SAMPLE_CLIPS = [f'demo/sample_clips/vid{i}.mp4' for i in (1, 2, 3)]
 
 
-def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35, segformer=None):
+def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    stride, n_frames = sampling(fps, total, max_frames=max_frames)
-    dt = stride / fps
-    tr = Tracker(frame_dt=dt, new_track_thresh=0.5)
+    stride, n_frames = sampling(fps, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), max_frames=max_frames)
+    pipe = WarningPipeline()
+    pipe.reset(frame_dt=stride / fps)
     nis = []
     orig = tracker_mod.RangeKF.update
 
@@ -57,8 +54,6 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35, segfo
         return v
 
     tracker_mod.RangeKF.update = logged
-    cam = hor = None
-    hood = HoodEstimator()
     frames, k = [], 0
     try:
         while len(frames) < n_frames:
@@ -67,35 +62,22 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, hfov=90.0, cam_h=1.35, segfo
                 break
             if k % stride == 0:
                 rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                crop = compute_crop(*rgb.shape[:2], MODEL_H, MODEL_W)
-                if cam is None:
-                    cam = CameraModel.from_prior(crop, hfov, cam_h)
-                    hor = HorizonEstimator(cam.horizon_v, cam_h, fit_height=True)   # as the engine
+                H, W = rgb.shape[:2]
+                crop = compute_crop(H, W, MODEL_H, MODEL_W)
                 dets = detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
-                                       (MODEL_H, MODEL_W), score_threshold=tr.low_thresh)
-                hood_row = hood.update([d['box'] for d in dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)])
+                                       (MODEL_H, MODEL_W), score_threshold=pipe.tracker.low_thresh)
                 seg = None
-                if segformer is not None:                  # as the engine: boxes ending on an occluder
+                if segformer is not None:
                     with torch.no_grad():
                         seg = segformer.predict(to_model_frame(rgb)).argmax(0).numpy()
-                dets = [d for d in dets if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
-                confident = [d for d in dets if d['confidence'] >= tr.high_thresh]
-                h_old, v_old = cam.height_m, cam.horizon_v
-                cam.horizon_v = hor.update(confident)
-                cam.height_m = hor.height_m
-                tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, cam.horizon_v)
-                for d in dets:
-                    off = contact_offset_m(d['class_name'])                       # as the engine
-                    wx, wz, sz, valid = cam.box_to_world(d['box'], offset_m=off)
-                    d.update(world_x=wx, world_z=wz, range_sigma=sz, range_valid=valid, range_offset_m=off,
-                             contact_visible=contact_visible(d['box'], hood_row, seg=seg),
-                             lateral_sigma=cam.lateral_sigma(wx, wz, sz, box_edge_sigma_px(d['box'])))
-                frames.append((len(confident), tr.update(dets)))
+                confident = sum(d['confidence'] >= pipe.tracker.high_thresh
+                                and not is_ego_vehicle(d['box'], MODEL_H, MODEL_W) for d in dets)
+                frames.append((confident, pipe.track_frame(dets, seg, H, W)[0]))
             k += 1
     finally:
         tracker_mod.RangeKF.update = orig
         cap.release()
-    return frames, dt, nis
+    return frames, stride / fps, nis
 
 
 def summarise(frames, dt, nis):

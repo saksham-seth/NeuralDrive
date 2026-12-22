@@ -1,5 +1,5 @@
 // The road ahead in 3D, drawn on a plain 2D canvas: x right, y up, z forward, in metres from the camera.
-import { COLOR, FONT, fit, metres } from './clip.js';
+import { COLOR, FONT, fit } from './clip.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -25,7 +25,7 @@ const wheel = (z, w) => Array.from({ length: 12 }, (_, i) => [w, .34 + .34 * Mat
 const car = { size: [.9, 4.4], wheels: [.85, 3.55], parts: [
   [solid([[0, .4, .86], [0, .86, .9], [.25, .98, .88], [3.25, .96, .88], [4.3, .74, .84], [4.4, .42, .8], [4.2, .24, .84], [.2, .24, .86]]), 0],
   [solid([[.2, .97, .82], [.95, 1.46, .64], [2.3, 1.46, .64], [3.2, .96, .8]]), 1]] };
-export const MODELS = {
+const MODELS = {
   car,
   truck: { size: [1.25, 7.6], wheels: [1, 2, 6.6], parts: [[box(0, 5.5, .7, 3, 1.25), 0], [solid([[5.7, .5, 1.15], [5.7, 2.5, 1.1], [6.9, 2.5, 1.1], [7.5, 1.5, 1.15], [7.6, .5, 1.15]]), 0]] },
   bus: { size: [1.25, 11], wheels: [2, 8.6], parts: [[box(0, 11, .4, 1.3, 1.25), 0], [box(0, 11, 1.3, 2.4, 1.22), 1], [box(0, 11, 2.4, 3, 1.25), 0]] },
@@ -34,21 +34,6 @@ export const MODELS = {
   bicycle: { size: [.22, 1.7], wheels: [.34, 1.36], parts: [[solid([[.4, .6, .04], [.45, .95, .06], [1.2, .95, .06], [1.3, .5, .04]]), 0], [solid([[.45, .9, .16], [.45, 1.55, .2], [.75, 1.65, .18], [.9, .95, .15]]), 1]] },
   person: { size: [.26, .4], wheels: [], parts: [[solid([[.08, 0, .16], [.05, .8, .22], [.08, 1.42, .22], [.32, 1.42, .22], [.35, .8, .22], [.3, 0, .16]]), 0], [solid([[.1, 1.48, .1], [.08, 1.62, .12], [.14, 1.76, .1], [.26, 1.76, .1], [.32, 1.62, .12], [.28, 1.48, .1]]), 0]] },
 };
-
-/**
- * The road as two straight edges, z -> [left, right]. The measured edges are noisy (a parked car or a
- * side street moves them by metres), so each side is a least-squares line, kept within a sane width.
- */
-function straight(road) {
-  const line = k => {
-    const n = road.length, mz = road.reduce((s, r) => s + r[0], 0) / n, mx = road.reduce((s, r) => s + r[k], 0) / n;
-    const slope = road.reduce((s, r) => s + (r[0] - mz) * (r[k] - mx), 0) / Math.max(road.reduce((s, r) => s + (r[0] - mz) ** 2, 0), 1);
-    return z => mx + Math.max(-.12, Math.min(.12, slope)) * (z - mz);
-  };
-  if (road.length < 3) return () => [-5, 5];
-  const l = line(1), r = line(2);
-  return z => [Math.max(-14, Math.min(-2.4, l(z))), Math.min(14, Math.max(2.4, r(z)))];
-}
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const shade = (color, k) => `rgb(${color.map(v => Math.round(Math.min(255, v * k))).join(' ')})`;
@@ -68,9 +53,11 @@ export class World {
       redraw();
     });
     for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { grip = null; });
-    canvas.addEventListener('dblclick', () => { Object.assign(this, HOME); redraw(); });
+    canvas.addEventListener('dblclick', () => { this.home(); redraw(); });
     this.dragging = () => !!grip;
   }
+
+  home() { Object.assign(this, HOME); }
 
   look(w, h) {
     const [sy, cy, sp, cp] = [Math.sin(this.yaw), Math.cos(this.yaw), Math.sin(this.pitch), Math.cos(this.pitch)], tz = 8;
@@ -100,13 +87,14 @@ export class World {
     return out.length;
   }
 
-  draw(frame, half, focus, probe) {
+  draw(frame, clip, focus) {
     const { ctx, w, h } = fit(this.canvas);
     this.ctx = ctx; this.hits = [];
     this.look(w, h);
     ctx.fillStyle = '#dce0de'; ctx.fillRect(0, 0, w, h);
     if (!frame) return;
-    const sides = straight(frame.road), end = 60, edge = side => [-14, 0, 15, 30, 45, end].map(z => [sides(z)[side < 0 ? 0 : 1], 0, z]);
+    const half = clip.lane_half_width, [left, right, farLeft, farRight] = frame.sides, end = 60;
+    const at = (a, b, z) => a + (b - a) * Math.max(0, Math.min(1.5, (z - 15) / 13)), edge = (a, b) => [-14, 15, 20, 28, 34.5, end].map(z => [at(a, b, z), 0, z]);
     const from = this.point([0, 0, end * .45]), to = this.point([0, 0, end]);
     const fade = (color, a) => {
       if (!from || !to) return color + a;
@@ -114,38 +102,30 @@ export class World {
       g.addColorStop(0, color + a); g.addColorStop(1, color + '00');
       return g;
     };
-    if (this.trace([...edge(-1), ...edge(1).reverse()])) { ctx.fillStyle = fade('#b4bbb8', 'ff'); ctx.fill(); }
+    if (this.trace([...edge(left, farLeft), ...edge(right, farRight).reverse()])) { ctx.fillStyle = fade('#b4bbb8', 'ff'); ctx.fill(); }
     ctx.lineWidth = 2; ctx.strokeStyle = fade('#ffffff', 'ff');
-    for (const side of [-1, 1]) { this.trace(edge(side), false); ctx.stroke(); }
+    for (const e of [edge(left, farLeft), edge(right, farRight)]) { this.trace(e, false); ctx.stroke(); }
 
     // Every ten metres, across the road
-    for (let z = 10; z <= 40 && z <= end; z += 10) {
-      const [l, r] = sides(z), far = 1 - z / 65;
-      this.trace([[l, 0, z], [r, 0, z]], false); ctx.strokeStyle = `rgb(255 255 255 / ${far * .8})`; ctx.lineWidth = 1.25; ctx.stroke();
+    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (let z = 10; z <= 40; z += 10) {
+      const l = at(left, farLeft, z), r = at(right, farRight, z);
+      this.trace([[l, 0, z], [r, 0, z]], false); ctx.strokeStyle = `rgb(255 255 255 / ${.8 - z / 80})`; ctx.lineWidth = 1.25; ctx.stroke();
+      const p = this.point([r + .5, 0, z]);
+      if (p) { ctx.fillStyle = '#5d6365'; ctx.fillText(`${z} m`, ...p); }
     }
 
     // The lane the warning watches
-    const stop = frame.lead ? frame.lead.z : 45, c = COLOR[frame.level];
-    if (this.trace([[-half, 0, 1.5], [-half, 0, stop], [half, 0, stop], [half, 0, 1.5]])) { ctx.fillStyle = frame.lead ? c + (frame.level === 'clear' ? '66' : 'b0') : fade(c, '66'); ctx.fill(); }
-    if (probe) { this.trace([[-5, 0, probe.z], [5, 0, probe.z]], false); ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2; ctx.stroke(); }
+    const place = o => o.at ?? (clip.cam ? null : [o.x, o.z]), c = COLOR[frame.level];   // while a clip is coming in, as measured
+    const target = frame.level !== 'clear' && frame.objects.find(o => o.id === frame.lead?.id && o.z != null), stop = target ? (place(target) ?? [0, target.z])[1] : 45;
+    if (this.trace([[-half, 0, 1.5], [-half, 0, stop], [half, 0, stop], [half, 0, 1.5]])) { ctx.fillStyle = target ? c + 'b0' : fade(c, '66'); ctx.fill(); }
 
-    const things = frame.objects.filter(o => o.z != null && !o.bound && o.z < 65 && Math.abs(o.x) < 30).map(o => ({ ...o, model: MODELS[o.cls] ?? car, color: o.id === frame.lead?.id && frame.level !== 'clear' ? rgb(c) : [250, 251, 250] }));
+    const things = frame.objects.filter(o => o.z != null && !o.bound && place(o)).map(o => ({ ...o, x: place(o)[0], z: place(o)[1] })).filter(o => o.id === frame.lead?.id || (o.z < 40 && Math.abs(o.x) < 16)).map(o => ({ ...o, model: MODELS[o.cls] ?? car, color: o.id === frame.lead?.id && frame.level !== 'clear' ? rgb(c) : [250, 251, 250] }));
     things.push({ id: 'ego', x: 0, z: -2.6, model: car, color: [58, 64, 62] });
     const away = o => { const v = this.view([o.x, 0, o.z + o.model.size[1] / 2]); return v[2]; };
     things.sort((a, b) => away(b) - away(a));
     for (const o of things) this.shadow(o);
     for (const o of things) this.thing(o, o.id === focus);
-    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (let z = 10; z <= 40; z += 10) {
-      const p = this.point([half + .6, 0, z - .9]);
-      const under = ({ id, lo, hi }) => {                  // a car, or the distance written above it
-        const tag = id === focus || id === frame.lead?.id, mid = (lo[0] + hi[0]) / 2, side = tag ? Math.max(30, (hi[0] - lo[0]) / 2) : (hi[0] - lo[0]) / 2;
-        return p[0] + 34 > mid - side && p[0] < mid + side && p[1] + 8 > lo[1] - (tag ? 32 : 0) && p[1] - 8 < hi[1];
-      };
-      if (!p || this.hits.some(under)) continue;
-      ctx.fillStyle = `rgb(70 77 74 / ${1.25 - z / 65})`; ctx.fillText(`${z} m`, ...p);
-    }
-    for (const o of things) if (o.id === focus || (o.id === frame.lead?.id && o.id !== 'ego')) this.label(o, o.id === frame.lead?.id ? frame.level : null);
   }
 
   shadow({ x, z, model: { size: [w, len] } }) {
@@ -175,16 +155,6 @@ export class World {
     ctx.globalAlpha = 1;
     if (id !== 'ego') this.hits.push({ id, lo, hi });
     if (on) { ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(lo[0] - 5, lo[1] - 5, hi[0] - lo[0] + 10, hi[1] - lo[1] + 10, 5); ctx.stroke(); }
-  }
-
-  label(o, level) {
-    const hit = this.hits.find(t => t.id === o.id), { ctx } = this;
-    if (!hit || hit.lo[0] > hit.hi[0] || hit.lo[1] < this.above - 8) return;       // else it would sit behind the sign
-    const text = metres(o.z), x = (hit.lo[0] + hit.hi[0]) / 2, y = hit.lo[1] - 12;
-    ctx.font = `700 16px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    const w = ctx.measureText(text).width + 14;
-    ctx.fillStyle = level ? COLOR[level] : COLOR.ink; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 18, w, 23, 4); ctx.fill();
-    ctx.fillStyle = level === 'caution' ? COLOR.ink : '#fff'; ctx.fillText(text, x, y - 1);
   }
 
   pick(_, x, y) {

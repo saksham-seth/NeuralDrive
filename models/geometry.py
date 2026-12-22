@@ -157,6 +157,30 @@ def contact_visible(box, hood_row=None, img_h=MODEL_H, img_w=MODEL_W, seg=None) 
     return seg is None or label_under_box(box, seg) not in OCCLUDER_CLASSES
 
 
+# A box whose whole lower edge lies on nearer boxes surrounds only the visible
+# part of an object. It ends too high, and it grows as the object comes into
+# view, so neither its distance nor its growth can be used. Nearer = ends lower
+# by HIDDEN_MARGIN of the box's height. Chosen on Cityscapes 3D train: 1.8% of
+# vehicles, median distance error 34% against 15% for the rest, and the same on
+# val (scripts/study_hidden_objects.py). A lower edge that is only partly
+# covered is fine: the wheels in view still give the right distance.
+HIDDEN_SHARE = 0.9
+HIDDEN_MARGIN = 0.1
+
+
+def covered_share(box, others):
+    """Share of the box's lower edge that lies inside boxes that are nearer."""
+    x1, _, x2, y2 = box
+    lower = y2 + max(1.0, HIDDEN_MARGIN * (y2 - box[1]))
+    spans = sorted((max(x1, o[0]), min(x2, o[2])) for o in others
+                   if o[3] > lower and o[1] < y2 and o[0] < x2 and o[2] > x1)
+    covered, end = 0.0, x1
+    for a, b in spans:
+        covered += max(0.0, b - max(a, end))
+        end = max(end, b)
+    return covered / max(x2 - x1, 1e-6)
+
+
 class HoodEstimator:
     """
     Top row of the camera car's hood in the model frame, per video.

@@ -1,6 +1,5 @@
 import { Clip, metres } from './clip.js';
 import { KEYS, Scene } from './scene.js';
-import { Side } from './side.js';
 import { Timeline } from './timeline.js';
 import { World } from './world.js';
 
@@ -15,26 +14,24 @@ const state = { clip: null, t: 0, hover: {}, pinned: null, job: null, live: null
 
 let queued = false;
 const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
-const scene = new Scene($('overlay')), world = new World($('world'), redraw), side = new Side($('side'));
+const scene = new Scene($('overlay')), world = new World($('world'), redraw);
 const timeline = new Timeline($('timeline'), { seek });
-timeline.changed = redraw;
 
 function draw() {
   const { clip, live, t } = state;
   if (!clip) return;
-  const frame = state.frame = live ? clip.frames.at(-1) : clip.at(t), focus = state.hover.id ?? state.pinned, half = clip.lane_half_width;
+  const frame = state.frame = live ? clip.frames.at(-1) : clip.at(t), focus = state.hover.id ?? state.pinned;
   const picture = live ? live.still : video.readyState > 1 && video;          // nothing to draw on until it has loaded
-  if (picture) scene.draw(frame, picture, half, focus, state.hover.probe); else scene.clear();
-  world.draw(frame, half, focus, state.hover.probe);
-  side.draw(frame, focus);
+  if (picture) scene.draw(frame, clip, picture, focus); else scene.clear();
+  world.draw(frame, clip, focus);
   timeline.draw(clip, live ? (clip.frames.length - 1) * clip.dt : t, live ? Math.max(1, live.total - 1) * clip.dt : undefined);
   sign(frame);
-  detail(frame, focus);
+  detail(scene.view === 'camera' ? frame : null, focus);
 }
 
 function sign(frame) {
   if (!frame) return;
-  const { lead, level } = frame, closing = level !== 'clear' && lead?.ttc != null;
+  const { level } = frame, lead = frame.shown ?? frame.lead, closing = level !== 'clear' && lead?.ttc != null;
   $('sign').dataset.level = level;
   $('sign-title').textContent = level[0].toUpperCase() + level.slice(1);
   $('sign-value').textContent = closing ? `${lead.ttc.toFixed(1)} s` : lead ? metres(lead.z) : '';
@@ -49,12 +46,11 @@ function detail(frame, id) {
   if (o.z != null) {
     rows.push(['Distance', (o.bound ? 'under ' : '') + metres(o.z)]);
     if (o.between) rows.push(['90% between', `${Math.round(o.between[0])} and ${Math.round(o.between[1])} m`]);
-    rows.push(['To the side', Math.abs(o.x) < .5 ? 'straight ahead' : `${Math.abs(o.x).toFixed(1)} m ${o.x < 0 ? 'left' : 'right'}`]);
   } else rows.push(['Distance', 'unknown']);
   if (o.vz != null) rows.push([o.vz < 0 ? 'Closing at' : 'Pulling away at', `${Math.abs(o.vz).toFixed(1)} m/s`]);
   if (o.ttc != null) rows.push(['To collision', `${o.ttc.toFixed(1)} s`]);
   const make = (tag, text, name) => Object.assign(document.createElement(tag), { textContent: text, className: name ?? '' });
-  box.replaceChildren(make('dt', `${o.cls[0].toUpperCase()}${o.cls.slice(1)} ${o.id}`, 'name'), ...rows.flatMap(([k, v]) => [make('dt', k), make('dd', v)]));
+  box.replaceChildren(make('dt', o.cls[0].toUpperCase() + o.cls.slice(1), 'name'), ...rows.flatMap(([k, v]) => [make('dt', k), make('dd', v)]));
   const s = scene.s, W = $('scene').clientWidth, H = $('scene').clientHeight, w = box.offsetWidth, h = box.offsetHeight;
   const right = o.box[2] * s + 12, x = right + w < W - 6 ? right : Math.max(6, o.box[0] * s - w - 12);
   box.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(6, Math.min(H - h - 6, o.box[1] * s)))}px)`;
@@ -88,29 +84,21 @@ function seek(t, held) {
 }
 video.addEventListener('seeked', () => { redraw(); if (target != null && Math.abs(video.currentTime - target) > .02) video.currentTime = target; else target = null; });
 
-const SPEEDS = [1, .5, .25];
-const speed = v => { video.playbackRate = v; $('speed').textContent = `${v}x`; };
-$('speed').onclick = () => speed(SPEEDS[(SPEEDS.indexOf(video.playbackRate) + 1) % SPEEDS.length]);
-
 addEventListener('keydown', e => {
-  if (e.target.closest('input, dialog, [role=slider].divider') || e.metaKey || e.ctrlKey || !state.clip) return;
+  if (e.target.closest('input[type=number], dialog') || e.metaKey || e.ctrlKey || !state.clip) return;
   if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); toggle(); }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); video.pause(); seek(Math.max(0, state.t + (e.key === 'ArrowLeft' ? -1 : 1) * state.clip.dt), false); }
 });
 
-// ---- map layers and the divider
+// ---- the views
 
-const divider = $('divider');
-function split(x) { scene.split = Math.max(0, Math.min(1, x)); divider.style.left = `${scene.split * 100}%`; divider.setAttribute('aria-valuenow', Math.round(scene.split * 100)); redraw(); }
-$('views').onchange = e => {
-  scene.view = e.target.value;
-  $('key').innerHTML = KEYS[scene.view];
-  divider.hidden = scene.view === 'camera';
-  split(scene.split);
-};
-divider.addEventListener('pointerdown', e => divider.setPointerCapture(e.pointerId));
-divider.addEventListener('pointermove', e => { if (divider.hasPointerCapture(e.pointerId)) { const r = $('scene').getBoundingClientRect(); split((e.clientX - r.left) / r.width); } });
-divider.addEventListener('keydown', e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); split(scene.split + d); } });
+function look(view) {
+  scene.view = view; state.hover = {}; state.pinned = null;
+  $('key').innerHTML = KEYS[view];
+  document.querySelector(`[name=view][value=${view}]`).checked = true;
+  redraw();
+}
+$('views').onchange = e => look(e.target.value);
 
 // ---- pointing at things: the same vehicle lights up in both views
 
@@ -134,10 +122,9 @@ const load = name => cache[name] ??= fetch(`samples/${name}.json`).then(r => { i
 
 function show(clip, src, poster) {
   Object.assign(state, { clip, live: null, t: 0, pinned: null, hover: {} });
-  target = null; resume = false;
+  target = null; resume = false; world.home();
   $('progress').hidden = true; $('bar').classList.remove('live');
   video.hidden = false; video.poster = poster ?? ''; video.src = src;
-  speed(1);
   if (calm) paused(); else video.play().catch(paused);
   redraw();
 }
@@ -153,17 +140,10 @@ async function sample(name) {
 for (const [name, title] of SAMPLES) {
   const b = document.createElement('button');
   b.className = 'clip'; b.dataset.name = name; b.onclick = () => sample(name);
-  b.innerHTML = `<img src="samples/${name}.jpg" alt="" width="960" height="480"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  b.innerHTML = `<img src="samples/${name}.jpg" alt="" width="960" height="480">`;
   b.append(title);
   $('samples').append(b);
 }
-/** Under each thumbnail: when its warning is on. */
-function stripes() {
-  for (const b of $('samples').children) load(b.dataset.name).then(clip => {
-    b.querySelector('svg').innerHTML = clip.alerts().map(a => `<rect x="${a.from / clip.duration * 100}" width="${(a.to - a.from) / clip.duration * 100}" height="1" fill="var(--${a.level})"/>`).join('');
-  }).catch(() => {});
-}
-
 function fail(message) { $('error').hidden = !message; $('error').textContent = message ?? ''; if (message) $('error').scrollIntoView({ block: 'nearest' }); }
 
 // ---- your own clip
@@ -196,10 +176,12 @@ async function analyse(file, lens) {
   $('cancel').onclick = () => { job.cancel(); end(); };
   fail(null); say('Uploading');
   try {
-    const { Client, handle_file } = await import(CLIENT);
+    const { Client, prepare_files } = await import(CLIENT);
     const app = await Client.connect(new URL('.', location.href).href, { events: ['data', 'status'] });
     if (over) return;
-    const run = app.submit('/analyse', { video: Object.assign(handle_file(file), { orig_name: file.name }), lens_deg: lens });
+    const [{ blob, ...sent }] = await app.upload(await prepare_files([file]), app.config.root);   // keeps the file's name
+    if (over) return;
+    const run = app.submit('/analyse', { video: sent, lens_deg: lens });
     job.stop = () => run.cancel();
     for await (const m of run) {
       if (over) return;
@@ -222,10 +204,9 @@ async function update(m) {
       Object.assign(state, { clip: new Clip({ ...m.clip, frames: [] }), live: { total: m.total, still: null }, pinned: null, hover: {} });
       $('bar').classList.add('live');
       scrollTo(0, 0);
-      video.pause(); video.hidden = true; press(null); scene.view = 'camera'; divider.hidden = true; $('key').innerHTML = '';
-      document.querySelector('[name=view][value=camera]').checked = true;
+      video.pause(); video.hidden = true; press(null); look('camera');
     }
-    state.clip.frames.push(m.frame);
+    state.clip.add(m.frame);
     if (m.image) { const still = new Image(); still.src = m.image; await still.decode().catch(() => {}); if (state.live) state.live.still = still; }
     say(`Frame ${m.done} of ${m.total}`);
     redraw();
@@ -243,7 +224,7 @@ function reason(text) {
 
 // ---- start
 
-for (const c of ['scene', 'world', 'timeline', 'side']) new ResizeObserver(redraw).observe($(c));
+for (const c of ['scene', 'world', 'timeline']) new ResizeObserver(redraw).observe($(c));
 document.fonts?.ready.then(redraw);
 fetch('setup').then(r => r.json()).then(s => { $('max-seconds').textContent = s.max_seconds; $('history').hidden = !s.history; }).catch(() => {});
-sample(SAMPLES[0][0]).then(stripes);
+sample(SAMPLES[0][0]);

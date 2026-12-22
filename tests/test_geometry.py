@@ -11,7 +11,7 @@ import pytest
 
 from models.geometry import (
     MAX_RANGE_M, MIN_RANGE_M, CONTACT_OFFSET_M, CameraModel, HoodEstimator, HorizonEstimator,
-    compute_crop, contact_offset_m, contact_visible,
+    compute_crop, contact_offset_m, contact_visible, covered_share,
 )
 from models.prediction.trajectory import TrajectoryPredictor
 
@@ -266,3 +266,12 @@ def test_contact_hidden_by_an_occluder_in_the_segmentation():
     seg[131:140, 300:360] = 13                             # the car in front: not an occluder class
     assert contact_visible(road_box, seg=seg)
     assert label_under_box([200, 90, 260, 255], seg) is None     # band below the image
+
+
+def test_covered_share_of_the_lower_edge():
+    box = [100, 50, 200, 100]
+    assert covered_share(box, []) == 0.0
+    assert covered_share(box, [[100, 80, 150, 140]]) == pytest.approx(0.5)
+    assert covered_share(box, [[90, 80, 150, 140], [140, 80, 210, 140]]) == pytest.approx(1.0)   # overlap counted once
+    assert covered_share(box, [[90, 80, 210, 103]]) == 0.0          # ends hardly lower: beside it, not in front
+    assert covered_share(box, [[90, 101, 210, 140]]) == 0.0         # starts below it: covers nothing

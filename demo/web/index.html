@@ -29,7 +29,6 @@
     <div class="scene" id="scene">
       <video id="video" muted loop playsinline preload="auto" aria-label="Dashcam footage"></video>
       <canvas id="overlay" aria-label="Tracked vehicles and their distances, drawn over the footage"></canvas>
-      <div class="divider" id="divider" role="slider" tabindex="0" aria-label="Compare with the camera image" aria-valuemin="0" aria-valuemax="100" hidden></div>
       <dl class="detail" id="detail" hidden></dl>
     </div>
     <div class="world">
@@ -42,7 +41,10 @@
 
   <div class="bar" id="bar">
     <button id="play" class="play" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l13-7.5z"/><path class="i-pause" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
-    <button id="speed" class="speed" aria-label="Playback speed">1x</button>
+    <canvas id="timeline" tabindex="0" role="slider" aria-label="Position in the clip"></canvas>
+    <div class="progress" id="progress" role="status" hidden><span id="progress-text"></span><button id="cancel">Cancel</button></div>
+  </div>
+  <div class="choose" id="choose">
     <fieldset class="views" id="views">
       <legend>Show</legend>
       <label><input type="radio" name="view" value="camera" checked>Camera</label>
@@ -51,10 +53,7 @@
       <label><input type="radio" name="view" value="uncertainty">Uncertainty</label>
     </fieldset>
     <div class="key" id="key"></div>
-    <div class="progress" id="progress" role="status" hidden><span id="progress-text"></span><button id="cancel">Cancel</button></div>
   </div>
-
-  <div class="timeline"><canvas id="timeline" tabindex="0" role="slider" aria-label="Position in the clip"></canvas></div>
 
   <section class="clips" aria-label="Clips">
     <div id="samples" class="samples"></div>
@@ -63,22 +62,15 @@
   </section>
   <p class="error" id="error" role="alert" hidden></p>
 
-  <div class="notes">
-    <section>
-      <h2>How it measures distance</h2>
-      <p>The further away a car is, the closer its wheels sit to the horizon. The camera's height turns that angle into metres. The horizon is estimated from the traffic, and so is the height once enough cars have gone by.</p>
-      <canvas id="side" aria-label="Side view of the camera, the horizon and the vehicle ahead"></canvas>
-    </section>
-    <section>
-      <h2>How accurate it is</h2>
-      <table>
-        <tr><th>Distance</th><td><b>7.6%</b> off under 10&nbsp;m<br><b>12%</b> off at 20 to 40&nbsp;m</td><td>1,470 vehicles in Cityscapes 3D</td></tr>
-        <tr><th>Time to collision</th><td><b>11%</b> off in the last 2&nbsp;s<br><b>17%</b> off at 2 to 4&nbsp;s</td><td>21 KITTI drives, 13 minutes</td></tr>
-        <tr><th>Warning</th><td><b>23 of 26</b> events caught<br><b>22</b> false warnings</td><td>The same 21 drives</td></tr>
-      </table>
-      <p>Median errors, with the camera's field of view known. The sample clips assume 90°. <a href="https://github.com/saksham-seth/NeuralDrive/blob/main/docs/EVALUATION.md" target="_blank" rel="noopener">How this was measured</a></p>
-    </section>
-  </div>
+  <section class="results">
+    <h2>Tested on public driving data</h2>
+    <dl>
+      <dt>Distance</dt><dd>7.6% off for cars under 10&nbsp;m away</dd>
+      <dt>Time to collision</dt><dd>10% off in the last 2 seconds</dd>
+      <dt>Warning</dt><dd>23 of 26 events caught, 18 false warnings in 13 minutes</dd>
+    </dl>
+    <p><a href="https://github.com/saksham-seth/NeuralDrive/blob/main/docs/EVALUATION.md" target="_blank" rel="noopener">How it was tested</a></p>
+  </section>
 </main>
 
 <dialog id="dialog">

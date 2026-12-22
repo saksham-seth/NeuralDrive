@@ -22,10 +22,10 @@ against ground truth on public driving datasets.
 | **Distance to vehicles** | 7.6% / 7.3% / 12.4% / 17.5% median error at 0–10 / 10–20 / 20–40 / 40+ m | Cityscapes 3D, 1,470 vehicles (95% detected) | from the detector |
 | | 4.4% / 5.8% / 8.2% / 15.2% at the same distances | KITTI, 13,749 vehicles | labelled |
 | **90% distance intervals** | contain the true distance 90.9% of the time | Cityscapes 3D, three cities not used for calibration | from the detector |
-| **Time to collision** | 11% / 17% / 20% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | from the detector |
-| | 17% / 27% / 14% for vehicles in the lane | same | from the detector |
+| **Time to collision** | 10% / 16% / 19% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | from the detector |
+| | 13% / 25% / 14% for vehicles in the lane | same | from the detector |
 | | 9% / 12% / 17% for all closing vehicles | same | labelled |
-| **Collision warning** | catches 23 of 26 events, with 22 false warnings in 13.3 minutes | KITTI tracking | from the detector |
+| **Collision warning** | catches 23 of 26 events, with 18 false warnings in 13.3 minutes | KITTI tracking | from the detector |
 | | catches the same number, with 5 false warnings | same | labelled |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
@@ -77,9 +77,10 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   with detector-like noise, false warnings fall to 11, from 18 with distance alone and 14 with box
   growth alone, and it catches 23 of the 26 events against 24 and 23.
 - **The real detector adds false warnings.** It catches as many events as the labelled boxes do, but
-  false warnings go from 5 to 22. Judging by the frame where each one starts, eight are cars or
-  people mostly hidden behind something else, and three are not road users at all (a garage wall, a
-  road-works beacon and café chairs).
+  false warnings went from 5 to 22. The largest group, eight of them, were cars or people mostly
+  hidden behind something else: the box holds only the visible part, so it ends too high and grows as
+  more comes into view, which looks like an approach. Setting such boxes aside, with thresholds
+  chosen on Cityscapes, brought the 22 down to 18 without losing an event.
 - **Hidden wheels break the geometry.** When a wall or hedge hides a car's wheels, its box ends too
   high and the car reads too far away. These are 2.2% of vehicles, with a median error of 25%
   against 11% for the rest. Segmentation now flags them, and the tracker ignores their distance.
@@ -105,7 +106,7 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 
 ## Limitations
 
-- **False warnings are far too frequent for a product.** 22 in 13.3 minutes is about 100 an hour, and
+- **False warnings are far too frequent for a product.** 18 in 13.3 minutes is about 80 an hour, and
   about half of the warnings shown are false.
 - **KITTI contains no actual near-collisions.** Its 26 events are moments in normal traffic when
   something in the lane is within 2.5 s at constant speed.
@@ -130,11 +131,11 @@ pip install -e ".[demo]"
 python demo/app.py          # http://localhost:7860
 ```
 
-Pretrained weights download on the first run. Drag the divider to compare the footage with the
+Pretrained weights download on the first run. Switch between the footage and its
 segmentation, depth or uncertainty, point at a car for its distance and speed, and drag the 3D road to
 look around:
 
-![A suburban street in the demo, with half the footage replaced by its segmentation](docs/assets/demo.jpg)
+![A suburban street in the demo, coloured by its segmentation, with the same road in 3D beside it](docs/assets/demo.jpg)
 
 *The sample clips come without camera data, so their distances assume a 90° field of view.*
 

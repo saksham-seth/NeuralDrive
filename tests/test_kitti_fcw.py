@@ -4,7 +4,7 @@ import numpy as np
 from data.class_info import DET_CLASS_NAMES
 from evaluation.kitti_fcw import hfov_from_calib, match_to_labels, replay, score_sequence
 from evaluation.kitti_tracking import model_box, parse_tracking_labels
-from inference.pipeline import WarningPipeline
+from inference.pipeline import WarningPipeline, is_hidden
 from models.geometry import compute_crop
 from tests.test_kitti_tracking import H, P2, W, _approach, _label
 
@@ -61,3 +61,33 @@ def test_pipeline_forgets_the_last_video():
     pipe.reset(frame_dt=0.1)
     assert pipe.camera is None and pipe.frame_idx == 0
     assert [pipe.track_frame([dict(det)], seg, H, W)[0][0]['track_id'] for _ in range(3)] == first
+
+
+def test_what_hides_an_object():
+    det = lambda cls, *box: {'box': list(map(float, box)), 'class_name': cls}
+    car = det('car', 200, 90, 260, 130)
+    assert is_hidden(car, [car, det('car', 190, 100, 270, 160)])
+    assert not is_hidden(car, [car, det('car', 230, 100, 300, 160)])            # half of its wheels in view
+    assert not is_hidden(car, [car, det('car', 190, 60, 270, 120)])             # that one is further away
+    rider, bike = det('person', 240, 90, 256, 130), det('bicycle', 235, 105, 262, 145)
+    assert not is_hidden(rider, [rider, bike]) and is_hidden(rider, [rider, det('car', 230, 100, 280, 150)])
+
+
+def _pass_behind(hide):
+    """A car 30 m ahead comes out from behind a nearer one, its visible part
+    growing downwards. Neither gets closer."""
+    pipe = WarningPipeline(hfov_deg=80.0)
+    pipe.reset(frame_dt=0.1)
+    out = []
+    for f in range(20):
+        far = {'box': [250.0, 120.0, 270.0, min(127.0 + 0.7 * f, 140.0)], 'class_id': 2, 'class_name': 'car', 'confidence': 0.9}
+        near = {'box': [236.0, 124.0, 286.0, 165.0], 'class_id': 2, 'class_name': 'car', 'confidence': 0.9}
+        seg = np.full((256, 512), 13, np.uint8)
+        tracked, _, _ = pipe.track_frame([far, near] if hide else [far], seg, H, W)
+        out.append(next((d['expansion_rate'] for d in tracked if d['box'][3] < 150), None))
+    return out
+
+
+def test_an_object_coming_out_from_behind_another_is_not_an_approach():
+    assert all(r is None for r in _pass_behind(hide=True))
+    assert max(r for r in _pass_behind(hide=False) if r is not None) > 0.5      # without the nearer car: an approach

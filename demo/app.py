@@ -185,8 +185,18 @@ def setup():
     return {'max_seconds': LIVE_FRAMES // 10, 'history': not PUBLIC}
 
 
-app.mount('/web', StaticFiles(directory=WEB))
-app.mount('/samples', StaticFiles(directory=SAMPLES))
+class CheckedFiles(StaticFiles):
+    """Browsers may keep these files but have to ask if they changed: after an
+    update, the new page with an old script or an old sample does not work."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
+
+app.mount('/web', CheckedFiles(directory=WEB))
+app.mount('/samples', CheckedFiles(directory=SAMPLES))
 app.mount('/results', StaticFiles(directory=RESULTS))
 
 if not PUBLIC:

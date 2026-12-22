@@ -39,11 +39,11 @@ MAIN = [
      ['sample clips: filter consistency (no ground truth)']),
     ('Time to collision, measured twice', ['range / closing speed, and box expansion;',
                                            'the later of the two, only when both agree'],
-     ['KITTI tracking, detector boxes: 11 / 17 / 20% median',
+     ['KITTI tracking, detector boxes: 10 / 16 / 19% median',
       'error at true TTC 0-2 / 2-4 / 4-8 s']),
     ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking, detector boxes: 23 of 26 events, 22 false',
+     ['KITTI tracking, detector boxes: 23 of 26 events, 18 false',
       'in 13.3 min (5 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines

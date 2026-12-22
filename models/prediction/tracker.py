@@ -227,7 +227,7 @@ class Track:
     def __init__(self, det, frame_idx, range_noise_scale, accel_std, nis_log):
         self.track_id = None               # assigned when confirmed
         self.kf = ImageKF(det['box'])
-        self.scale_kf = ScaleKF(det['box'], accel_std=accel_std)
+        self.scale_kf = None               # from the first box of the whole object
         self.class_votes = {}
         self.score = det.get('confidence', 1.0)
         self.hits = 1
@@ -241,6 +241,7 @@ class Track:
         self.history = []
         self.range_offset_m = 0.0          # contact offset in the range state (m)
         self._vote(det)
+        self._update_scale(det)
         self._update_range(det)
 
     @property
@@ -270,6 +271,16 @@ class Track:
         return (np.array([det['world_x'], det['world_z']]),
                 np.array([max(sx, 0.05), max(sz, 0.05)]))
 
+    def _update_scale(self, det):
+        # A box around the visible part of a hidden object grows as it comes
+        # into view, which is not an approach (inference.pipeline.is_hidden)
+        if det.get('hidden', False):
+            return
+        if self.scale_kf is None:
+            self.scale_kf = ScaleKF(det['box'], accel_std=self.accel_std)
+        else:
+            self.scale_kf.update(det['box'])
+
     def _update_range(self, det):
         m = self._measurement(det)
         if m is None:
@@ -282,13 +293,14 @@ class Track:
 
     def predict(self, frame_dt):
         self.kf.predict(1.0)
-        self.scale_kf.predict(frame_dt)
+        if self.scale_kf is not None:
+            self.scale_kf.predict(frame_dt)
         if self.range_kf is not None:
             self.range_kf.predict(frame_dt)
 
     def update(self, det, frame_idx):
         self.kf.update(det['box'])
-        self.scale_kf.update(det['box'])
+        self._update_scale(det)
         self._vote(det)
         self._update_range(det)
         if self.range_kf is not None and self.range_kf.x[1] <= 0:
@@ -439,7 +451,7 @@ class Tracker:
         # Box expansion rate (1/s) = 1/TTC from the box height alone (ScaleKF):
         # a second TTC with no geometry in it; inference/fcw.py checks the two agree.
         d['expansion_rate'] = d['expansion_sigma'] = None
-        if t.scale_kf.n_updates >= 3:
+        if t.scale_kf is not None and t.scale_kf.n_updates >= 3:
             zh, vh = (float(v) for v in t.scale_kf.x)
             d['expansion_rate'] = -vh / zh
             d['expansion_sigma'] = math.sqrt(float(t.scale_kf.P[1, 1])) / zh

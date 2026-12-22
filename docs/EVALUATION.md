@@ -142,6 +142,15 @@ was fitted on Cityscapes, on the training split.
   proposed on val and checked on train (`scripts/study_contact_occlusion.py`,
   [`contact_occlusion_train.md`](../results/distance/contact_occlusion_train.md)). The table above
   still scores every matched box.
+- **Hidden behind another car or person.** Segmentation cannot see this case, because a car in front
+  of a car carries the same label. The boxes can: if nearer boxes cover at least 90% of a box's lower
+  edge, only the upper part of the object is in view. On Cityscapes train, at any occlusion, these are
+  1.8% of vehicles, with a median error of 34% (bias +23%) against 15% for the rest. On val they are
+  1.6%, with 34% against 15%. A looser rule does harm: a box that is only partly covered still shows
+  its wheels, and is as accurate as any other. For people the rule is right in about two of three
+  cases, checked against the pixel labels (`scripts/study_hidden_objects.py`,
+  [`hidden_objects_val.md`](../results/distance/hidden_objects_val.md)). The tracker takes neither the
+  distance nor the growth of such a box.
 
 ## Distance intervals
 
@@ -238,45 +247,66 @@ edge, and one came at the start of a track. With the true road plane there were 
 
 The same 21 drives again, now from the images: D-FINE finds the objects, SegFormer flags hidden
 wheels, and the code after the networks is the demo's own. The labels are used only for scoring, and
-events, hits and false warnings are defined as above. The rules and thresholds were set before this
-test and not changed after it.
+events, hits and false warnings are defined as above.
+
+The first run gave 22 false warnings, and sorting them by eye showed that partly hidden objects were
+the largest group. The rule for objects hidden behind others (see [Hidden behind another car or
+person](#cityscapes-3d-the-detectors-own-boxes)) was added because of that. Its thresholds were chosen
+on Cityscapes train, checked on Cityscapes val and not adjusted on KITTI, but the idea came from these
+drives, so the second run is not a fully independent test. No other rule or threshold changed.
 
 `scripts/evaluate_kitti_fcw.py`, with every false warning and missed event listed, in
 [`results/time_to_collision/warning_end_to_end.md`](../results/time_to_collision/warning_end_to_end.md).
 
 | Boxes | Field of view | Hits (of 26) | Median delay | Warnings shown | False warnings (in 13.3 min) |
 |---|---|---|---|---|---|
-| **Detector** | given | **23 (88%)** | **+0.1 s** | 43 | **22** |
-| Detector | guessed (90°) | 23 | +0.1 s | 44 | 23 |
+| **Detector** | given | **23 (88%)** | **+0.1 s** | 37 | **18** |
+| Detector | guessed (90°) | 23 | −0.1 s | 38 | 19 |
+| Detector, without the hidden-object rule | given | 23 | +0.1 s | 43 | 22 |
+| Detector, without the hidden-object rule | guessed (90°) | 23 | +0.1 s | 44 | 23 |
 | Labelled | given | 23 | −0.1 s | 23 | 5 |
 | Labelled, with box noise | given | 23 | −0.5 s | 32 | 11 |
 
-Three of the 43 came while the truth was at caution level, and count as neither.
+Two of the 37 came while the truth was at caution level, and count as neither.
 
 Time to collision, field of view given. A missed detection counts as no estimate.
 
 | Closing objects | Truth 0–2 s | 2–4 s | 4–8 s |
 |---|---|---|---|
-| Vehicles | 94% / 11% / +9% (3,488) | 85% / 17% / +11% (3,580) | 61% / 20% / +7% (3,180) |
-| Vehicles in the lane | 100% / 17% / +10% (88) | 87% / 27% / +24% (228) | 57% / 14% / +5% (499) |
-| People and cyclists | 68% / 23% / +19% (619) | 62% / 21% / +18% (1,272) | 29% / 24% / −1% (1,986) |
+| Vehicles | 93% / 10% / +9% (3,488) | 83% / 16% / +12% (3,580) | 57% / 19% / +10% (3,180) |
+| Vehicles in the lane | 100% / 13% / +11% (88) | 86% / 25% / +23% (228) | 54% / 14% / +7% (499) |
+| People and cyclists | 67% / 21% / +20% (619) | 60% / 19% / +19% (1,272) | 28% / 24% / −1% (1,986) |
+
+Without the hidden-object rule the errors were 11% / 17% / 20% for vehicles and 17% / 27% / 14% in the
+lane, with estimates for 94% / 85% / 61% of vehicles. Part of the gain comes from giving no estimate for
+the objects it sets aside.
 
 The tracked distance to vehicles has a median error of 8% / 6% / 7% / 9% at 0–10 / 10–20 / 20–40 /
 40+ m, with 95–100% of labelled vehicles found.
 
-**Where the 22 false warnings come from**, sorted by eye from the frame where each one starts:
+**Where the false warnings come from**, sorted by eye from the frame where each one starts:
 
-| Cause | Count |
-|---|---|
-| A car or person mostly hidden behind another one, so its box ends well above the road | 8 |
-| Not a road user: a garage wall, a road-works beacon, café chairs | 3 |
-| Really within 2.5 s, but 2.1–2.3 m from the centre instead of under 1.8 m | 3 |
-| A car or cyclist 4–8 m to the side, placed in the lane by mistake | 3 |
-| Bicycles standing at the roadside | 2 |
-| Unclear from the frame | 3 |
+| Cause | First run | With the hidden-object rule |
+|---|---|---|
+| A car or person partly hidden behind something else, so its box ends well above the road | 8 | 4 |
+| Not a road user: a garage wall, a road-works beacon, café chairs | 3 | 3 |
+| Really within 2.5 s, but 2.1–2.3 m from the centre instead of under 1.8 m | 3 | 3 |
+| A car or cyclist 4–8 m to the side, placed in the lane by mistake | 3 | 1 |
+| Bicycles standing at the roadside | 2 | 3 |
+| Unclear from the frame | 3 | 4 |
+| **Total** | **22** | **18** |
+
+Seven of the first 22 are gone and three are new, all three in the crowded pedestrian zone of drive
+0019. The hidden ones that remain were covered too little for the rule, or came into view just before the
+warning.
 
 The labelled boxes never show the first two kinds, as KITTI outlines the whole of a partly hidden car
-and does not label walls. That is likely most of the gap between 5 and 22.
+and does not label walls. They account for 7 of the 18, about half of what is left of the gap to 5.
+
+A second rule was tried and dropped: no warning about an object that the segmentation does not see in
+most of its frames. It removed none of the 22. The segmentation also took the café chairs for a person
+and, for its first 32 frames, the garage wall for a vehicle, and the beacon was too small to judge. It
+was not adjusted, as that would have meant tuning on this test.
 
 **The 3 missed events** are short (1–4 frames) and at the edge of the rule: each object is 1.5–1.7 m
 from the centre, and two have a true TTC of 2.4–2.5 s.
@@ -326,13 +356,15 @@ surprises with the noise it expects; for a consistent filter its mean is 2.
 
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
-| vid1 (highway, 10 Hz) | 54 | 3.2 s | 28% | 2.8 |
-| vid2 (highway, hood in view, 12 Hz) | 32 | 2.4 s | 28% | 3.1 |
-| vid3 (suburban, 10 Hz) | 31 | 4.9 s | 74% | 1.9 |
+| vid1 (highway, 10 Hz) | 54 | 3.2 s | 28% | 2.0 |
+| vid2 (highway, hood in view, 12 Hz) | 32 | 2.4 s | 28% | 2.7 |
+| vid3 (suburban, 10 Hz) | 31 | 4.9 s | 74% | 1.3 |
 
 The hidden-wheels rule matters here. Before it, vid2's mean NIS was 5.7 (10.2 under 20 m). The excess
-came from four oncoming cars behind a concrete median, whose boxes ended at the top of the wall. It is
-now 3.1 (1.7 under 20 m).
+came from four oncoming cars behind a concrete median, whose boxes ended at the top of the wall. With
+it, the mean was 3.1 (1.7 under 20 m). Setting aside objects hidden behind others brought it to 2.7,
+and from 2.8 to 2.0 on vid1. On vid3 it went from 1.9 to 1.3, so there the filter now expects a little
+more noise than it sees.
 
 ## Limitations in detail
 
@@ -342,8 +374,8 @@ now 3.1 (1.7 under 20 m).
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of cars:
   0.3–1.2 m). Pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car they
-  are not, as a car's own lower edge carries the same label. Partly hidden cars and people are the
-  largest cause of false warnings.
+  the boxes are compared instead, which needs both objects to be detected and most of the lower edge
+  to be covered. Partly hidden cars and people still cause about a fifth of the false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 64%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
@@ -359,7 +391,7 @@ redistributed, so they are not in this repository.
 | Data | Files | Folder | Script |
 |---|---|---|---|
 | [Cityscapes](https://www.cityscapes-dataset.com/downloads/) | `gtFine_trainvaltest.zip`, `leftImg8bit_trainvaltest.zip` | `data/cityscapes/` | `evaluate.py` |
-| Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py` |
+| Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py` |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
 | [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for the second script | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py` |
 

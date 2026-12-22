@@ -9,13 +9,22 @@ detections (scripts/evaluate_kitti_fcw.py) without running the networks again.
 import math
 
 from inference.fcw import ForwardCollisionWarning, annotate_ttc
-from models.detector import is_ego_vehicle
-from models.geometry import (MODEL_H, MODEL_W, CameraModel, HoodEstimator, HorizonEstimator,
-                             box_edge_sigma_px, compute_crop, contact_offset_m, contact_visible)
+from models.detector import CLASS_GROUP, is_ego_vehicle
+from models.geometry import (HIDDEN_SHARE, MODEL_H, MODEL_W, CameraModel, HoodEstimator, HorizonEstimator,
+                             box_edge_sigma_px, compute_crop, contact_offset_m, contact_visible, covered_share)
 from models.intervals import range_interval
 from models.prediction.tracker import Tracker
 
 PRIOR_HFOV_DEG = 90.0   # range scale when the video's FOV is not given
+
+
+def is_hidden(det, confident):
+    """True if nearer objects cover the box's whole lower edge. A bicycle does
+    not hide the person on it."""
+    group = CLASS_GROUP.get(det['class_name'])
+    others = [o['box'] for o in confident if o is not det
+              and not (group == 'person' and CLASS_GROUP.get(o['class_name']) == 'two_wheeler')]
+    return covered_share(det['box'], others) >= HIDDEN_SHARE
 
 
 class WarningPipeline:
@@ -104,9 +113,11 @@ class WarningPipeline:
             wx, wz, sz, ok = self.camera.box_to_world(det['box'], offset_m=off)
             det['range_offset_m'] = off
             # False when the box bottom is not a fixed, visible ground point (cut
-            # by the border or hood, or ending on an occluder such as a wall): the
-            # tracker then takes no range from it (geometry.contact_visible)
-            det['contact_visible'] = contact_visible(det['box'], hood_row, seg=seg_now)
+            # by the border or hood, or ending on an occluder such as a wall or a
+            # nearer car): the tracker then takes no range from it, and from a
+            # hidden object no growth either
+            det['hidden'] = is_hidden(det, confident)
+            det['contact_visible'] = not det['hidden'] and contact_visible(det['box'], hood_row, seg=seg_now)
             det['world_x']       = wx
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2

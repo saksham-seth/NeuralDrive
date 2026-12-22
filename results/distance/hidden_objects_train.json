@@ -1,0 +1,29 @@
+{
+  "split": "train",
+  "n_images": 2975,
+  "generated": "2026-12-22 08:28 UTC",
+  "vehicles": {
+    "hidden": {
+      "n": 243,
+      "share": 0.018131622145948365,
+      "median_abs_err": 0.3393258102754814,
+      "median_err": 0.22925823430071138,
+      "share_over_50pct": 0.37037037037037035
+    },
+    "rest": {
+      "n": 13159,
+      "share": 0.9818683778540517,
+      "median_abs_err": 0.1463077178374829,
+      "median_err": 0.026523817682129955,
+      "share_over_50pct": 0.10585910783494186
+    }
+  },
+  "people": {
+    "n": 8449,
+    "feet_on_another_object": 0.09823647768966742,
+    "flagged": 0.0396496626819742,
+    "flagged_right": 0.7014925373134329,
+    "found_by_segmentation": 0.4650602409638554,
+    "found_by_both": 0.689156626506024
+  }
+}
