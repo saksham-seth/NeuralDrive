@@ -156,6 +156,72 @@ def test_joint_fit_falls_back_without_distance_spread(cam):
     assert est.value == pytest.approx(cam.horizon_v, abs=0.5)
 
 
+def _tilted_traffic(cam, tilt, n=150, seed=3, noise=0.4):
+    """Boxes of cars across the road as a camera with this horizon slope sees them."""
+    rng = np.random.default_rng(seed)
+    for _ in range(n):
+        z, x = rng.uniform(8, 50), rng.uniform(-9, 9)
+        box = _project_car(cam, z, x=x, height_m=rng.normal(1.55, 0.05))
+        shift = tilt * ((box[0] + box[2]) / 2 - cam.cx) + rng.normal(0, noise)
+        box[1] += shift
+        box[3] += shift
+        yield z, {'class_name': 'car', 'box': box}
+
+
+@pytest.mark.parametrize('tilt', [-0.042, 0.03])
+def test_tilted_camera_is_found_and_ranges_agree_on_both_sides(cam, tilt):
+    """Regression (vid3, 2.3 deg): with a level horizon the cars on the low side read far too close."""
+    cars = list(_tilted_traffic(cam, tilt))
+    errors = {}
+    for fit_tilt in (False, True):
+        est = HorizonEstimator(cam.horizon_v + 10, 1.2, fit_height=True, fit_tilt=fit_tilt)
+        c = est.calibrate(CameraModel(**cam.__dict__), [d for _, d in cars])
+        far = [(z, c.box_to_world(d['box'])[1]) for z, d in cars if z > 25]
+        errors[fit_tilt] = np.median([abs(r - z) / z for z, r in far])
+    assert c.tilt == pytest.approx(tilt, abs=0.004)
+    assert errors[True] < 0.05 < errors[False]
+
+
+def test_level_camera_keeps_a_level_horizon(cam):
+    est = HorizonEstimator(cam.horizon_v, cam.height_m, fit_height=True)
+    est.update([d for _, d in _tilted_traffic(cam, 0.0)])
+    assert est.tilt == 0.0
+
+
+def test_tilt_is_kept_while_the_cars_in_view_cannot_tell(cam):
+    """Once found, a tilt stays until a level horizon fits better. Uneven later boxes hide most of
+    what it gains, which must not switch it off and on. A level road must."""
+    est = HorizonEstimator(cam.horizon_v, cam.height_m, fit_height=True)
+    est.update([d for _, d in _tilted_traffic(cam, -0.042)])
+    assert est.tilt < 0
+    seen = []
+    for _, d in _tilted_traffic(cam, -0.042, n=300, seed=5, noise=4.5):
+        est.update([d])
+        seen.append(est.tilt)
+    assert max(seen) < 0
+    for _, d in _tilted_traffic(cam, 0.0, n=400, seed=6):
+        est.update([d])
+    assert abs(est.tilt) < 0.004
+
+
+def test_no_tilt_from_cars_in_one_column(cam):
+    """All cars straight ahead say nothing about a sideways slope."""
+    rng = np.random.default_rng(4)
+    est = HorizonEstimator(cam.horizon_v, cam.height_m, fit_height=True)
+    for _ in range(100):
+        est.update([{'class_name': 'car', 'box': _project_car(cam, rng.uniform(8, 50), x=rng.uniform(-.3, .3))}])
+    assert est.tilt == 0.0
+
+
+def test_tilt_moves_the_horizon_with_the_column(cam):
+    """A point m * (u - cx) rows lower is as far away as the level one at the image centre."""
+    level = _project_car(cam, 20.0, x=6.0)
+    tilted = CameraModel(**{**cam.__dict__, 'tilt': 0.05})
+    shift = 0.05 * ((level[0] + level[2]) / 2 - cam.cx)
+    box = [level[0], level[1] + shift, level[2], level[3] + shift]
+    assert tilted.box_to_world(box) == pytest.approx(cam.box_to_world(level))
+
+
 def test_horizon_votes_ignore_visible_car_side(cam):
     """A side-on car has a much wider box but the same height: same vote."""
     rear = _project_car(cam, 15.0, x=-3.0, width_m=1.8)

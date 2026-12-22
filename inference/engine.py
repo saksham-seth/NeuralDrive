@@ -343,5 +343,6 @@ class DriveEngine(WarningPipeline):
             'horizon_v':     self.camera.horizon_v,
             'camera':        {'f': self.camera.fy, 'cx': self.camera.cx,
                               'horizon_v': self.camera.horizon_v, 'height_m': self.camera.height_m,
+                              'tilt': self.camera.tilt,
                               'height_known': self.horizon.height_known},
         }

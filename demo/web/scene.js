@@ -45,12 +45,14 @@ export class Scene {
 
   /**
    * The strip of road the warning watches, 45 m of it, or up to the wheels of the vehicle it warns about.
-   * On a flat road x metres to the side at image row v is x (v - horizon) / height pixels.
+   * On a flat road x metres to the side at image row v is x (v - horizon) / height pixels. A camera that is not level
+   * sees all of it sloping by `tilt` rows per column.
    */
   lane(ctx, { lead, level, objects }, cam, bottom, half, s) {
-    const target = level !== 'clear' && objects.find(o => o.id === lead?.id), top = target ? target.box[3] : cam.horizon + cam.f * cam.height / 45;
+    const target = level !== 'clear' && objects.find(o => o.id === lead?.id), tilt = cam.tilt ?? 0;
+    const top = target ? target.box[3] - tilt * ((target.box[0] + target.box[2]) / 2 - cam.cx) : cam.horizon + cam.f * cam.height / 45;
     if (top >= bottom - 2) return;
-    const at = (side, v) => [(cam.cx + side * half * (v - cam.horizon) / cam.height) * s, v * s];
+    const at = (side, v) => { const x = side * half * (v - cam.horizon) / cam.height; return [(cam.cx + x) * s, (v + tilt * x) * s]; };
     const g = ctx.createLinearGradient(0, bottom * s, 0, top * s), c = COLOR[level];
     g.addColorStop(0, c + 'a0'); g.addColorStop(1, c + (target ? '80' : '00'));
     ctx.beginPath();

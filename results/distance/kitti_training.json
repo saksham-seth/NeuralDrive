@@ -441,94 +441,94 @@
         "all": {
           "n": 13749,
           "invalid": 0.00036366281184085913,
-          "abs_err_m": 3.0975729749957797,
-          "abs_rel": 0.1413429821212624,
-          "bias_rel": -0.12904613407009646,
-          "within_1s": 0.13314901047729918,
-          "within_2s": 0.2759022118742724
+          "abs_err_m": 3.039126454343135,
+          "abs_rel": 0.1400863917578412,
+          "bias_rel": -0.1326412689625729,
+          "within_1s": 0.12027066356228172,
+          "within_2s": 0.26455180442374854
         },
         "0-10 m": {
           "n": 957,
           "invalid": 0.0,
-          "abs_err_m": 1.108866545296559,
-          "abs_rel": 0.14253471488913436,
-          "bias_rel": -0.14253471488913436,
-          "within_1s": 0.042842215256008356,
-          "within_2s": 0.14420062695924765
+          "abs_err_m": 1.1550002107768584,
+          "abs_rel": 0.14596285246670027,
+          "bias_rel": -0.14596285246670027,
+          "within_1s": 0.03239289446185998,
+          "within_2s": 0.10553814002089865
         },
         "10-20 m": {
           "n": 3631,
           "invalid": 0.0,
-          "abs_err_m": 1.9877640521961641,
+          "abs_err_m": 1.973600592182045,
           "abs_rel": 0.13811804298957683,
-          "bias_rel": -0.13703337419440725,
-          "within_1s": 0.08675296061690994,
-          "within_2s": 0.21041035527402918
+          "bias_rel": -0.1373348944415624,
+          "within_1s": 0.07270724318369595,
+          "within_2s": 0.18369595152850454
         },
         "20-40 m": {
           "n": 7119,
           "invalid": 0.00014046916701782042,
-          "abs_err_m": 3.948948383708837,
-          "abs_rel": 0.13985280355291863,
-          "bias_rel": -0.12768043313294586,
-          "within_1s": 0.13838156785613936,
-          "within_2s": 0.28420904748524867
+          "abs_err_m": 3.7727168976866388,
+          "abs_rel": 0.13395001355109493,
+          "bias_rel": -0.12508509325107947,
+          "within_1s": 0.14020792357403766,
+          "within_2s": 0.29881989322843494
         },
         "40+ m": {
           "n": 2042,
           "invalid": 0.0019588638589618235,
-          "abs_err_m": 7.65892551285987,
-          "abs_rel": 0.16370669444783312,
-          "bias_rel": -0.08952177190069346,
-          "within_1s": 0.23994111874386653,
-          "within_2s": 0.4254170755642787
+          "abs_err_m": 7.795019562260222,
+          "abs_rel": 0.16849473204473614,
+          "bias_rel": -0.14096024725190132,
+          "within_1s": 0.17664376840039253,
+          "within_2s": 0.36359175662414134
         }
       },
       "pedestrian": {
         "all": {
           "n": 2810,
           "invalid": 0.0,
-          "abs_err_m": 2.004541908057988,
-          "abs_rel": 0.170147313717921,
-          "bias_rel": -0.14335719320872276,
-          "within_1s": 0.12669039145907474,
-          "within_2s": 0.2512455516014235
+          "abs_err_m": 2.1221449473810114,
+          "abs_rel": 0.17498400333074554,
+          "bias_rel": -0.14833474891857357,
+          "within_1s": 0.11067615658362989,
+          "within_2s": 0.23416370106761566
         },
         "0-10 m": {
           "n": 786,
           "invalid": 0.0,
-          "abs_err_m": 1.3102846939361719,
-          "abs_rel": 0.1685641626203535,
-          "bias_rel": -0.16830994530690835,
-          "within_1s": 0.04961832061068702,
-          "within_2s": 0.11577608142493638
+          "abs_err_m": 1.321704087794576,
+          "abs_rel": 0.16984418623302105,
+          "bias_rel": -0.16961939852444147,
+          "within_1s": 0.04580152671755725,
+          "within_2s": 0.10941475826972011
         },
         "10-20 m": {
           "n": 1092,
           "invalid": 0.0,
-          "abs_err_m": 2.2918730497391913,
-          "abs_rel": 0.16613810449254035,
-          "bias_rel": -0.13122705045588923,
-          "within_1s": 0.14377289377289376,
-          "within_2s": 0.26556776556776557
+          "abs_err_m": 2.4299133006542935,
+          "abs_rel": 0.1799610001058285,
+          "bias_rel": -0.14521848713702462,
+          "within_1s": 0.10622710622710622,
+          "within_2s": 0.2261904761904762
         },
         "20-40 m": {
           "n": 843,
           "invalid": 0.0,
-          "abs_err_m": 4.744836530105836,
-          "abs_rel": 0.17879255891300974,
-          "bias_rel": -0.09469204059396141,
-          "within_1s": 0.1708185053380783,
-          "within_2s": 0.34638196915776986
+          "abs_err_m": 4.546587265351668,
+          "abs_rel": 0.17130887159891367,
+          "bias_rel": -0.08196327029690074,
+          "within_1s": 0.166073546856465,
+          "within_2s": 0.35112692763938314
         },
         "40+ m": {
           "n": 89,
           "invalid": 0.0,
-          "abs_err_m": 9.16354467809002,
-          "abs_rel": 0.19105249915353065,
-          "bias_rel": 0.03098886371302848,
-          "within_1s": 0.1797752808988764,
-          "within_2s": 0.3707865168539326
+          "abs_err_m": 13.5979469934815,
+          "abs_rel": 0.28576910956732565,
+          "bias_rel": -0.04349192292774951,
+          "within_1s": 0.21348314606741572,
+          "within_2s": 0.3258426966292135
         }
       }
     },
@@ -633,94 +633,94 @@
         "all": {
           "n": 13749,
           "invalid": 0.00036366281184085913,
-          "abs_err_m": 1.6987009177344081,
-          "abs_rel": 0.07580483953276218,
-          "bias_rel": 0.011411468479157829,
-          "within_1s": 0.3194848661233993,
-          "within_2s": 0.5790890570430733
+          "abs_err_m": 1.5619107774469976,
+          "abs_rel": 0.06884535955795418,
+          "bias_rel": 0.0028733787535468527,
+          "within_1s": 0.35273573923166474,
+          "within_2s": 0.6244179278230501
         },
         "0-10 m": {
           "n": 957,
           "invalid": 0.0,
-          "abs_err_m": 0.36065982326577384,
-          "abs_rel": 0.044013253506139424,
-          "bias_rel": -0.003884734436754816,
+          "abs_err_m": 0.3522991155930528,
+          "abs_rel": 0.04376722645209643,
+          "bias_rel": -0.00886820551651203,
           "within_1s": 0.4670846394984326,
-          "within_2s": 0.7565308254963428
+          "within_2s": 0.7398119122257053
         },
         "10-20 m": {
           "n": 3631,
           "invalid": 0.0,
-          "abs_err_m": 0.8518302336181911,
-          "abs_rel": 0.057883133557680023,
-          "bias_rel": 0.002405748905940994,
-          "within_1s": 0.36243459102175707,
-          "within_2s": 0.6651060313963095
+          "abs_err_m": 0.7720100323725383,
+          "abs_rel": 0.0520435857052775,
+          "bias_rel": -0.0001560763122757216,
+          "within_1s": 0.41531258606444504,
+          "within_2s": 0.7110988708344809
         },
         "20-40 m": {
           "n": 7119,
           "invalid": 0.00014046916701782042,
-          "abs_err_m": 2.324586029271776,
-          "abs_rel": 0.08197839130145768,
-          "bias_rel": 0.01298163667587846,
-          "within_1s": 0.298117448721551,
-          "within_2s": 0.5421466704130373
+          "abs_err_m": 2.1009254872135497,
+          "abs_rel": 0.07384752375360729,
+          "bias_rel": 0.010279505817400295,
+          "within_1s": 0.32270300646248945,
+          "within_2s": 0.5899128968811463
         },
         "40+ m": {
           "n": 2042,
           "invalid": 0.0019588638589618235,
-          "abs_err_m": 7.289678202310888,
-          "abs_rel": 0.1515956432613016,
-          "bias_rel": 0.05710337646294138,
-          "within_1s": 0.24828263002944062,
-          "within_2s": 0.471540726202159
+          "abs_err_m": 5.487248368149903,
+          "abs_rel": 0.11725348685692735,
+          "bias_rel": -0.016098517426806652,
+          "within_1s": 0.29244357212953875,
+          "within_2s": 0.5363101079489696
         }
       },
       "pedestrian": {
         "all": {
           "n": 2810,
           "invalid": 0.0,
-          "abs_err_m": 1.3756448812890802,
-          "abs_rel": 0.09581236196862214,
-          "bias_rel": -0.0069516015602494145,
+          "abs_err_m": 1.2828166070937908,
+          "abs_rel": 0.09297244167029273,
+          "bias_rel": -0.014972461403328812,
           "within_1s": 0.2711743772241993,
-          "within_2s": 0.5131672597864768
+          "within_2s": 0.5320284697508897
         },
         "0-10 m": {
           "n": 786,
           "invalid": 0.0,
-          "abs_err_m": 0.40755294373501316,
-          "abs_rel": 0.05289129683536669,
-          "bias_rel": -0.038872631352519976,
-          "within_1s": 0.44783715012722647,
-          "within_2s": 0.7620865139949109
+          "abs_err_m": 0.41386664691434394,
+          "abs_rel": 0.053414866809810134,
+          "bias_rel": -0.040203687734865594,
+          "within_1s": 0.4402035623409669,
+          "within_2s": 0.7531806615776081
         },
         "10-20 m": {
           "n": 1092,
           "invalid": 0.0,
-          "abs_err_m": 1.4387159951366275,
-          "abs_rel": 0.10306255946750942,
-          "bias_rel": 0.0067013463094249695,
-          "within_1s": 0.25457875457875456,
-          "within_2s": 0.4826007326007326
+          "abs_err_m": 1.3280184049331902,
+          "abs_rel": 0.09615106616096344,
+          "bias_rel": -0.01121353222042575,
+          "within_1s": 0.25366300366300365,
+          "within_2s": 0.5128205128205128
         },
         "20-40 m": {
           "n": 843,
           "invalid": 0.0,
-          "abs_err_m": 3.9784566744641907,
-          "abs_rel": 0.15156066073672392,
-          "bias_rel": 0.051874110823714015,
-          "within_1s": 0.1506524317912218,
-          "within_2s": 0.3487544483985765
+          "abs_err_m": 4.030394493554738,
+          "abs_rel": 0.15359758326309578,
+          "bias_rel": 0.06128507758003106,
+          "within_1s": 0.1601423487544484,
+          "within_2s": 0.37841043890865955
         },
         "40+ m": {
           "n": 89,
           "invalid": 0.0,
-          "abs_err_m": 14.497531951775606,
-          "abs_rel": 0.32292416368859433,
-          "bias_rel": 0.19790230829164557,
-          "within_1s": 0.056179775280898875,
-          "within_2s": 0.24719101123595505
+          "abs_err_m": 14.582459871412397,
+          "abs_rel": 0.3166721716787554,
+          "bias_rel": 0.09602622002509768,
+          "within_1s": 0.0449438202247191,
+          "within_2s": 0.2696629213483146
         }
       }
     }
@@ -733,17 +733,24 @@
       "n_frames": 577,
       "road_plane_horizon_row": 117.27238122043438,
       "road_plane_height_m": 2.091842074497119,
+      "road_side_slope": -0.03221936725384689,
       "final_horizon_row": {
         "prior_horizon": 115.19449462365591,
-        "prior_selfcal": 115.19449462365591,
+        "prior_selfcal": 117.06213689305963,
         "truefov_horizon": 115.19449462365591,
-        "truefov_selfcal": 115.19449462365591
+        "truefov_selfcal": 117.06213689305963
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.022790485500162848,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.022790485500162848
       }
     },
     {
@@ -752,6 +759,7 @@
       "n_frames": 321,
       "road_plane_horizon_row": 120.05554811112746,
       "road_plane_height_m": 1.6026097620799606,
+      "road_side_slope": -0.00918869692540102,
       "final_horizon_row": {
         "prior_horizon": 127.56529548387095,
         "prior_selfcal": 120.65770628422129,
@@ -763,6 +771,12 @@
         "prior_selfcal": 1.6306132559474575,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.6306132559474575
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -771,6 +785,7 @@
       "n_frames": 296,
       "road_plane_horizon_row": 120.24720693836629,
       "road_plane_height_m": 1.673548990276739,
+      "road_side_slope": -0.009962158720216746,
       "final_horizon_row": {
         "prior_horizon": 125.1556897735072,
         "prior_selfcal": 120.49995815278837,
@@ -782,6 +797,12 @@
         "prior_selfcal": 1.6129838903582587,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.6129838903582587
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -790,6 +811,7 @@
       "n_frames": 288,
       "road_plane_horizon_row": 117.49698189289617,
       "road_plane_height_m": 1.7262141393442623,
+      "road_side_slope": -0.014727720601808467,
       "final_horizon_row": {
         "prior_horizon": 128.6130787096774,
         "prior_selfcal": 118.89825058087578,
@@ -801,6 +823,12 @@
         "prior_selfcal": 1.8476846210090176,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.8476846210090176
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -809,17 +837,24 @@
       "n_frames": 287,
       "road_plane_horizon_row": 119.84835982346236,
       "road_plane_height_m": 1.6813753535883242,
+      "road_side_slope": -0.03999397856859468,
       "final_horizon_row": {
         "prior_horizon": 126.27142193548386,
-        "prior_selfcal": 118.69801440175331,
+        "prior_selfcal": 117.39091765707761,
         "truefov_horizon": 126.27142193548386,
-        "truefov_selfcal": 118.69801440175331
+        "truefov_selfcal": 117.39091765707761
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7402972184878496,
+        "prior_selfcal": 1.7414756013572907,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7402972184878496
+        "truefov_selfcal": 1.7414756013572907
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.02196830624426934,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.02196830624426934
       }
     },
     {
@@ -828,6 +863,7 @@
       "n_frames": 275,
       "road_plane_horizon_row": 119.91688047254759,
       "road_plane_height_m": 1.7737885783718104,
+      "road_side_slope": -0.029240120248977604,
       "final_horizon_row": {
         "prior_horizon": 130.13267268817202,
         "prior_selfcal": 125.30923020225883,
@@ -839,6 +875,12 @@
         "prior_selfcal": 1.5442759819823992,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.5442759819823992
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -847,17 +889,24 @@
       "n_frames": 258,
       "road_plane_horizon_row": 119.65089302857143,
       "road_plane_height_m": 1.6601339285714285,
+      "road_side_slope": -0.0019175822592471135,
       "final_horizon_row": {
         "prior_horizon": 127.87943225806451,
-        "prior_selfcal": 120.44306924253402,
+        "prior_selfcal": 120.57477192168452,
         "truefov_horizon": 127.87943225806451,
-        "truefov_selfcal": 120.44306924253402
+        "truefov_selfcal": 120.57477192168452
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7032617431471806,
+        "prior_selfcal": 1.6917175829214477,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7032617431471806
+        "truefov_selfcal": 1.6917175829214477
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.007805854912983148,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.007805854912983148
       }
     },
     {
@@ -866,17 +915,24 @@
       "n_frames": 243,
       "road_plane_horizon_row": 119.6895100418047,
       "road_plane_height_m": 1.7859794403198173,
+      "road_side_slope": -0.03914806384586689,
       "final_horizon_row": {
         "prior_horizon": 126.05164731182795,
-        "prior_selfcal": 120.0386041467305,
+        "prior_selfcal": 121.33492352289673,
         "truefov_horizon": 126.05164731182795,
-        "truefov_selfcal": 120.0386041467305
+        "truefov_selfcal": 121.33492352289673
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.8095693779904258,
+        "prior_selfcal": 1.4843618416057478,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.8095693779904258
+        "truefov_selfcal": 1.4843618416057478
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.03909120678530611,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.03909120678530611
       }
     },
     {
@@ -885,17 +941,24 @@
       "n_frames": 240,
       "road_plane_horizon_row": 120.51718132669433,
       "road_plane_height_m": 1.58094318544526,
+      "road_side_slope": -0.03529013911552219,
       "final_horizon_row": {
         "prior_horizon": 125.21053591397848,
-        "prior_selfcal": 124.12346744670681,
+        "prior_selfcal": 117.52246632057961,
         "truefov_horizon": 125.21053591397848,
-        "truefov_selfcal": 124.12346744670681
+        "truefov_selfcal": 117.52246632057961
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.4366504158302267,
+        "prior_selfcal": 1.6104932417345443,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.4366504158302267
+        "truefov_selfcal": 1.6104932417345443
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.028092144239915955,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.028092144239915955
       }
     },
     {
@@ -904,17 +967,24 @@
       "n_frames": 235,
       "road_plane_horizon_row": 120.97383465379413,
       "road_plane_height_m": 1.7598738343390015,
+      "road_side_slope": -0.01999530688593188,
       "final_horizon_row": {
         "prior_horizon": 125.70271655913979,
-        "prior_selfcal": 125.70271655913979,
+        "prior_selfcal": 122.13697458290078,
         "truefov_horizon": 125.70271655913979,
-        "truefov_selfcal": 125.70271655913979
+        "truefov_selfcal": 122.13697458290078
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.051484348723823445,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.051484348723823445
       }
     },
     {
@@ -923,6 +993,7 @@
       "n_frames": 215,
       "road_plane_horizon_row": 120.63854695788723,
       "road_plane_height_m": 1.6262152034261241,
+      "road_side_slope": 0.005502221936152456,
       "final_horizon_row": {
         "prior_horizon": 123.30534537634408,
         "prior_selfcal": 122.66992484848481,
@@ -934,6 +1005,12 @@
         "prior_selfcal": 1.409090909090913,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.409090909090913
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -942,6 +1019,7 @@
       "n_frames": 208,
       "road_plane_horizon_row": 115.59031419112185,
       "road_plane_height_m": 1.6747140163419234,
+      "road_side_slope": -0.034529764818916335,
       "final_horizon_row": {
         "prior_horizon": 117.85086079006382,
         "prior_selfcal": 115.94629201710868,
@@ -953,6 +1031,12 @@
         "prior_selfcal": 1.4548410753392549,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.4548410753392549
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -961,6 +1045,7 @@
       "n_frames": 198,
       "road_plane_horizon_row": 118.32307981502991,
       "road_plane_height_m": 1.6526460032626427,
+      "road_side_slope": -0.017743258015617023,
       "final_horizon_row": {
         "prior_horizon": 126.63730924731183,
         "prior_selfcal": 121.7364100219766,
@@ -972,6 +1057,12 @@
         "prior_selfcal": 1.6013184468232855,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.6013184468232855
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -980,17 +1071,24 @@
       "n_frames": 197,
       "road_plane_horizon_row": 116.75579888426344,
       "road_plane_height_m": 1.7755265610295128,
+      "road_side_slope": -0.0330813197952732,
       "final_horizon_row": {
         "prior_horizon": 125.09139956989247,
-        "prior_selfcal": 119.97313916469662,
+        "prior_selfcal": 121.00263788616644,
         "truefov_horizon": 125.09139956989247,
-        "truefov_selfcal": 119.97313916469662
+        "truefov_selfcal": 121.00263788616644
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.5701536643026,
+        "prior_selfcal": 1.5225878622958193,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.5701536643026
+        "truefov_selfcal": 1.5225878622958193
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.029587927871040906,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.029587927871040906
       }
     },
     {
@@ -999,17 +1097,24 @@
       "n_frames": 194,
       "road_plane_horizon_row": 117.64835635368364,
       "road_plane_height_m": 1.6333120146071876,
+      "road_side_slope": -0.03212884671077778,
       "final_horizon_row": {
         "prior_horizon": 124.43031397849461,
-        "prior_selfcal": 119.98071165932448,
+        "prior_selfcal": 118.99172481999234,
         "truefov_horizon": 124.43031397849461,
-        "truefov_selfcal": 119.98071165932448
+        "truefov_selfcal": 118.99172481999234
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.611453744493393,
+        "prior_selfcal": 1.7089968393604336,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.611453744493393
+        "truefov_selfcal": 1.7089968393604336
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.03655546942826938,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.03655546942826938
       }
     },
     {
@@ -1018,17 +1123,24 @@
       "n_frames": 192,
       "road_plane_horizon_row": 119.41709427739464,
       "road_plane_height_m": 1.7142528735632183,
+      "road_side_slope": -0.016898613374474507,
       "final_horizon_row": {
         "prior_horizon": 125.42744774193548,
-        "prior_selfcal": 117.19356017323909,
+        "prior_selfcal": 116.21537449515135,
         "truefov_horizon": 125.42744774193548,
-        "truefov_selfcal": 117.19356017323909
+        "truefov_selfcal": 116.21537449515135
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.717118759972648,
+        "prior_selfcal": 1.7169319484519108,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.717118759972648
+        "truefov_selfcal": 1.7169319484519108
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.03609594521022321,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.03609594521022321
       }
     },
     {
@@ -1037,6 +1149,7 @@
       "n_frames": 187,
       "road_plane_horizon_row": 118.63267826663251,
       "road_plane_height_m": 1.8087189341532157,
+      "road_side_slope": -0.024690659216922282,
       "final_horizon_row": {
         "prior_horizon": 127.05714924731183,
         "prior_selfcal": 122.30679102730076,
@@ -1048,6 +1161,12 @@
         "prior_selfcal": 1.702739549470012,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.702739549470012
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1056,17 +1175,24 @@
       "n_frames": 178,
       "road_plane_horizon_row": 120.8192380282781,
       "road_plane_height_m": 1.5351818715165737,
+      "road_side_slope": -0.0212027556547593,
       "final_horizon_row": {
         "prior_horizon": 126.81843612903225,
-        "prior_selfcal": 123.2447685864478,
+        "prior_selfcal": 121.06193036822847,
         "truefov_horizon": 126.81843612903225,
-        "truefov_selfcal": 123.2447685864478
+        "truefov_selfcal": 121.06193036822847
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.5318935938667084,
+        "prior_selfcal": 1.5941936979202733,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.5318935938667084
+        "truefov_selfcal": 1.5941936979202733
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.024332539511892487,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.024332539511892487
       }
     },
     {
@@ -1075,17 +1201,24 @@
       "n_frames": 175,
       "road_plane_horizon_row": 121.0403868358666,
       "road_plane_height_m": 1.6056982123944614,
+      "road_side_slope": -0.02959841220525854,
       "final_horizon_row": {
         "prior_horizon": 124.94980129032257,
-        "prior_selfcal": 120.84219734610394,
+        "prior_selfcal": 118.24216923255062,
         "truefov_horizon": 124.94980129032257,
-        "truefov_selfcal": 120.84219734610394
+        "truefov_selfcal": 118.24216923255062
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.5211201736007187,
+        "prior_selfcal": 1.6482333487150136,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.5211201736007187
+        "truefov_selfcal": 1.6482333487150136
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.03354735510078423,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.03354735510078423
       }
     },
     {
@@ -1094,6 +1227,7 @@
       "n_frames": 166,
       "road_plane_horizon_row": 120.04977101261262,
       "road_plane_height_m": 1.6612474012474012,
+      "road_side_slope": -0.03184276715762621,
       "final_horizon_row": {
         "prior_horizon": 124.5184,
         "prior_selfcal": 120.85956523600079,
@@ -1105,6 +1239,12 @@
         "prior_selfcal": 1.5247318344747605,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.5247318344747605
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1113,6 +1253,7 @@
       "n_frames": 154,
       "road_plane_horizon_row": 118.1100401796553,
       "road_plane_height_m": 1.6315313531353135,
+      "road_side_slope": -0.004474626634879915,
       "final_horizon_row": {
         "prior_horizon": 122.13192946236558,
         "prior_selfcal": 119.63612680765354,
@@ -1124,6 +1265,12 @@
         "prior_selfcal": 1.5593655589123894,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.5593655589123894
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1132,6 +1279,7 @@
       "n_frames": 152,
       "road_plane_horizon_row": 119.59780702181898,
       "road_plane_height_m": 1.5952235904082954,
+      "road_side_slope": 0.0009428815636864198,
       "final_horizon_row": {
         "prior_horizon": 128.2067819354839,
         "prior_selfcal": 120.90298330602386,
@@ -1143,6 +1291,12 @@
         "prior_selfcal": 1.684498749237126,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.684498749237126
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1151,17 +1305,24 @@
       "n_frames": 132,
       "road_plane_horizon_row": 119.40100984242424,
       "road_plane_height_m": 1.724375,
+      "road_side_slope": -0.009887790225332429,
       "final_horizon_row": {
         "prior_horizon": 127.40949333333333,
-        "prior_selfcal": 118.69332233447219,
+        "prior_selfcal": 118.97748320430043,
         "truefov_horizon": 127.40949333333333,
-        "truefov_selfcal": 118.69332233447219
+        "truefov_selfcal": 118.97748320430043
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.75627415902381,
+        "prior_selfcal": 1.7504807493876222,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.75627415902381
+        "truefov_selfcal": 1.7504807493876222
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.006803838164999276,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.006803838164999276
       }
     },
     {
@@ -1172,15 +1333,21 @@
       "road_plane_height_m": 1.7126801253045598,
       "final_horizon_row": {
         "prior_horizon": 126.26888946236559,
-        "prior_selfcal": 121.25636363480699,
+        "prior_selfcal": 121.12331330286875,
         "truefov_horizon": 126.26888946236559,
-        "truefov_selfcal": 121.25636363480699
+        "truefov_selfcal": 121.12331330286875
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7338686518205626,
+        "prior_selfcal": 1.679055266867052,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7338686518205626
+        "truefov_selfcal": 1.679055266867052
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.016737244486654347,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.016737244486654347
       }
     },
     {
@@ -1200,6 +1367,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1208,17 +1381,24 @@
       "n_frames": 112,
       "road_plane_horizon_row": 117.54663422029253,
       "road_plane_height_m": 1.8314411085450346,
+      "road_side_slope": -0.03043310836299401,
       "final_horizon_row": {
         "prior_horizon": 123.01146838709678,
-        "prior_selfcal": 117.2027069011302,
+        "prior_selfcal": 121.09426815837102,
         "truefov_horizon": 123.01146838709678,
-        "truefov_selfcal": 117.2027069011302
+        "truefov_selfcal": 121.09426815837102
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7330674359044163,
+        "prior_selfcal": 1.4388369804141823,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7330674359044163
+        "truefov_selfcal": 1.4388369804141823
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.03888988829781486,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.03888988829781486
       }
     },
     {
@@ -1227,17 +1407,24 @@
       "n_frames": 107,
       "road_plane_horizon_row": 114.15902347744453,
       "road_plane_height_m": 1.7340036563071297,
+      "road_side_slope": -0.043074810995859865,
       "final_horizon_row": {
         "prior_horizon": 120.96212031386224,
-        "prior_selfcal": 116.59282265519182,
+        "prior_selfcal": 113.46024551145804,
         "truefov_horizon": 120.96212031386224,
-        "truefov_selfcal": 116.59282265519182
+        "truefov_selfcal": 113.46024551145804
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.670940632228219,
+        "prior_selfcal": 1.686492132084274,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.670940632228219
+        "truefov_selfcal": 1.686492132084274
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.0359278626950891,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.0359278626950891
       }
     },
     {
@@ -1246,17 +1433,24 @@
       "n_frames": 103,
       "road_plane_horizon_row": 114.23968532866212,
       "road_plane_height_m": 1.7246998982706,
+      "road_side_slope": -0.0243994394762729,
       "final_horizon_row": {
         "prior_horizon": 122.96688632051061,
-        "prior_selfcal": 114.56901174661982,
+        "prior_selfcal": 114.35696981889069,
         "truefov_horizon": 122.96688632051061,
-        "truefov_selfcal": 114.56901174661982
+        "truefov_selfcal": 114.35696981889069
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7499350300408198,
+        "prior_selfcal": 1.65192533868498,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7499350300408198
+        "truefov_selfcal": 1.65192533868498
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.04609164121306685,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.04609164121306685
       }
     },
     {
@@ -1265,17 +1459,24 @@
       "n_frames": 96,
       "road_plane_horizon_row": 124.63487939206487,
       "road_plane_height_m": 1.4642549956559514,
+      "road_side_slope": -0.01598756503389709,
       "final_horizon_row": {
         "prior_horizon": 126.154928172043,
-        "prior_selfcal": 125.69725155555557,
+        "prior_selfcal": 123.5493887937243,
         "truefov_horizon": 126.154928172043,
-        "truefov_selfcal": 125.69725155555557
+        "truefov_selfcal": 123.5493887937243
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.3870512820512813,
+        "prior_selfcal": 1.459609297847583,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.3870512820512813
+        "truefov_selfcal": 1.459609297847583
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.04621009678086172,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.04621009678086172
       }
     },
     {
@@ -1284,17 +1485,24 @@
       "n_frames": 89,
       "road_plane_horizon_row": 117.4542774059798,
       "road_plane_height_m": 1.640999364978568,
+      "road_side_slope": -0.02223774240307868,
       "final_horizon_row": {
         "prior_horizon": 121.42845247311827,
-        "prior_selfcal": 117.09385886178865,
+        "prior_selfcal": 118.76772848412307,
         "truefov_horizon": 121.42845247311827,
-        "truefov_selfcal": 117.09385886178865
+        "truefov_selfcal": 118.76772848412307
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.720121951219511,
+        "prior_selfcal": 1.5643219058624795,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.720121951219511
+        "truefov_selfcal": 1.5643219058624795
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.023857592494045676,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.023857592494045676
       }
     },
     {
@@ -1303,6 +1511,7 @@
       "n_frames": 88,
       "road_plane_horizon_row": 121.90033898386854,
       "road_plane_height_m": 1.7104161013116237,
+      "road_side_slope": -0.02769272771491167,
       "final_horizon_row": {
         "prior_horizon": 125.94297118279569,
         "prior_selfcal": 120.57335203684023,
@@ -1314,6 +1523,12 @@
         "prior_selfcal": 1.6049061282323775,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.6049061282323775
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1322,17 +1537,24 @@
       "n_frames": 80,
       "road_plane_horizon_row": 126.22183515584453,
       "road_plane_height_m": 1.4080819245773732,
+      "road_side_slope": -0.03230673533520862,
       "final_horizon_row": {
         "prior_horizon": 128.63443956989246,
-        "prior_selfcal": 127.29985212376342,
+        "prior_selfcal": 112.67783773120445,
         "truefov_horizon": 128.63443956989246,
-        "truefov_selfcal": 127.29985212376342
+        "truefov_selfcal": 112.67783773120445
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.4400547253209852,
+        "prior_selfcal": 1.8366398375004014,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.4400547253209852
+        "truefov_selfcal": 1.8366398375004014
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.07231277850538442,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.07231277850538442
       }
     },
     {
@@ -1343,15 +1565,21 @@
       "road_plane_height_m": 1.5555285603515128,
       "final_horizon_row": {
         "prior_horizon": 128.81182279569893,
-        "prior_selfcal": 120.94710077519387,
+        "prior_selfcal": 121.87123221515907,
         "truefov_horizon": 128.81182279569893,
-        "truefov_selfcal": 120.94710077519387
+        "truefov_selfcal": 121.87123221515907
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7843023255813926,
+        "prior_selfcal": 1.6387091327479657,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7843023255813926
+        "truefov_selfcal": 1.6387091327479657
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.033592801110614724,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.033592801110614724
       }
     },
     {
@@ -1360,6 +1588,7 @@
       "n_frames": 68,
       "road_plane_horizon_row": 127.03818636317992,
       "road_plane_height_m": 1.4745912455745094,
+      "road_side_slope": -0.1236431509348222,
       "final_horizon_row": {
         "prior_horizon": 130.7268129032258,
         "prior_selfcal": 127.08563230917875,
@@ -1371,6 +1600,12 @@
         "prior_selfcal": 1.5859420289855073,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.5859420289855073
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1379,6 +1614,7 @@
       "n_frames": 65,
       "road_plane_horizon_row": 120.96802428141052,
       "road_plane_height_m": 1.5706174819566963,
+      "road_side_slope": 0.003334577726756223,
       "final_horizon_row": {
         "prior_horizon": 125.55248823016566,
         "prior_selfcal": 120.14492963124022,
@@ -1390,6 +1626,12 @@
         "prior_selfcal": 1.578949975825431,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.578949975825431
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1398,17 +1640,24 @@
       "n_frames": 57,
       "road_plane_horizon_row": 114.16096429993503,
       "road_plane_height_m": 1.7258187134502927,
+      "road_side_slope": -0.02257191565779058,
       "final_horizon_row": {
         "prior_horizon": 122.9876851612903,
-        "prior_selfcal": 112.90208730306982,
+        "prior_selfcal": 110.80632501701443,
         "truefov_horizon": 122.9876851612903,
-        "truefov_selfcal": 112.90208730306982
+        "truefov_selfcal": 110.80632501701443
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.7795824616457476,
+        "prior_selfcal": 1.8986133802522671,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.7795824616457476
+        "truefov_selfcal": 1.8986133802522671
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.029946691562939817,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.029946691562939817
       }
     },
     {
@@ -1419,15 +1668,21 @@
       "road_plane_height_m": 1.9371829927884612,
       "final_horizon_row": {
         "prior_horizon": 126.98502881720431,
-        "prior_selfcal": 122.16499744680854,
+        "prior_selfcal": 121.75642135587844,
         "truefov_horizon": 126.98502881720431,
-        "truefov_selfcal": 122.16499744680854
+        "truefov_selfcal": 121.75642135587844
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.6737398682877394,
+        "prior_selfcal": 1.2217929705498656,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.6737398682877394
+        "truefov_selfcal": 1.2217929705498656
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.05899004834871913,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.05899004834871913
       }
     },
     {
@@ -1436,17 +1691,24 @@
       "n_frames": 47,
       "road_plane_horizon_row": 112.46237862469992,
       "road_plane_height_m": 1.910232558139535,
+      "road_side_slope": -0.01706451766186907,
       "final_horizon_row": {
         "prior_horizon": 118.94726237709159,
-        "prior_selfcal": 118.94726237709159,
+        "prior_selfcal": 117.72961702360719,
         "truefov_horizon": 118.94726237709159,
-        "truefov_selfcal": 118.94726237709159
+        "truefov_selfcal": 117.72961702360719
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.01274107383769079,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.01274107383769079
       }
     },
     {
@@ -1466,6 +1728,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1474,17 +1742,24 @@
       "n_frames": 35,
       "road_plane_horizon_row": 118.17413239514472,
       "road_plane_height_m": 1.7831127450980393,
+      "road_side_slope": -0.022195253800202507,
       "final_horizon_row": {
         "prior_horizon": 124.1220129032258,
-        "prior_selfcal": 112.52221301085262,
+        "prior_selfcal": 114.72565324240831,
         "truefov_horizon": 124.1220129032258,
-        "truefov_selfcal": 112.52221301085262
+        "truefov_selfcal": 114.72565324240831
       },
       "final_camera_height_m": {
         "prior_horizon": 1.35,
-        "prior_selfcal": 1.9955348837209328,
+        "prior_selfcal": 1.8800848236146408,
         "truefov_horizon": 1.35,
-        "truefov_selfcal": 1.9955348837209328
+        "truefov_selfcal": 1.8800848236146408
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": -0.018475218725725016,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": -0.018475218725725016
       }
     },
     {
@@ -1504,6 +1779,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1521,6 +1802,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1540,6 +1827,12 @@
         "prior_selfcal": 1.7426645658263322,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.7426645658263322
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1557,6 +1850,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1576,6 +1875,12 @@
         "prior_selfcal": 1.4505581118603845,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.4505581118603845
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1593,6 +1898,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1610,6 +1921,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1618,6 +1935,7 @@
       "n_frames": 20,
       "road_plane_horizon_row": 102.00215607175772,
       "road_plane_height_m": 2.8232117367168907,
+      "road_side_slope": 0.002214038008373754,
       "final_horizon_row": {
         "prior_horizon": 122.12048125544901,
         "prior_selfcal": 122.12048125544901,
@@ -1629,6 +1947,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1648,6 +1972,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1665,6 +1995,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1684,6 +2020,12 @@
         "prior_selfcal": 1.7555874673629233,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.7555874673629233
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1701,6 +2043,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1718,6 +2066,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1735,6 +2089,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1752,6 +2112,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1769,6 +2135,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1786,6 +2158,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1803,6 +2181,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1820,6 +2204,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1837,6 +2227,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1854,6 +2250,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1871,6 +2273,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1888,6 +2296,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1905,6 +2319,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1922,6 +2342,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1939,6 +2365,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1956,6 +2388,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1973,6 +2411,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -1981,6 +2425,7 @@
       "n_frames": 10,
       "road_plane_horizon_row": 122.23882302394264,
       "road_plane_height_m": 1.643688172043011,
+      "road_side_slope": -0.02797338316832897,
       "final_horizon_row": {
         "prior_horizon": 132.4056223655914,
         "prior_selfcal": 132.4056223655914,
@@ -1992,6 +2437,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2011,6 +2462,12 @@
         "prior_selfcal": 1.6990981963927778,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.6990981963927778
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2028,6 +2485,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2045,6 +2508,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2062,6 +2531,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2081,6 +2556,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2098,6 +2579,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2115,6 +2602,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2132,6 +2625,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2149,6 +2648,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2166,6 +2671,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2183,6 +2694,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2200,6 +2717,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2217,6 +2740,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2234,6 +2763,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2251,6 +2786,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2268,6 +2809,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2285,6 +2832,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2302,6 +2855,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2319,6 +2878,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2336,6 +2901,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2353,6 +2924,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2372,6 +2949,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2389,6 +2972,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2406,6 +2995,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2423,6 +3018,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2440,6 +3041,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2457,6 +3064,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2474,6 +3087,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2491,6 +3110,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2508,6 +3133,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2525,6 +3156,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2542,6 +3179,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2559,6 +3202,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2576,6 +3225,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2593,6 +3248,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2610,6 +3271,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2627,6 +3294,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2644,6 +3317,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2661,6 +3340,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2678,6 +3363,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2695,6 +3386,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2712,6 +3409,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2729,6 +3432,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2746,6 +3455,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2763,6 +3478,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2780,6 +3501,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2797,6 +3524,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2814,6 +3547,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2831,6 +3570,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2848,6 +3593,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2865,6 +3616,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2882,6 +3639,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2899,6 +3662,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2916,6 +3685,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2933,6 +3708,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2950,6 +3731,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2967,6 +3754,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -2984,6 +3777,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3001,6 +3800,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3018,6 +3823,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3035,6 +3846,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3052,6 +3869,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3069,6 +3892,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3086,6 +3915,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3103,6 +3938,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3120,6 +3961,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3137,6 +3984,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3154,6 +4007,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3171,6 +4030,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3188,6 +4053,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3205,6 +4076,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     },
     {
@@ -3222,6 +4099,12 @@
         "prior_selfcal": 1.35,
         "truefov_horizon": 1.35,
         "truefov_selfcal": 1.35
+      },
+      "final_tilt": {
+        "prior_horizon": 0.0,
+        "prior_selfcal": 0.0,
+        "truefov_horizon": 0.0,
+        "truefov_selfcal": 0.0
       }
     }
   ],
@@ -3291,5 +4174,5 @@
       "final_camera_height_m": {}
     }
   ],
-  "timestamp": "2026-12-21T11:01:54+00:00"
+  "timestamp": "2026-12-22T15:49:34+00:00"
 }

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from evaluation.kitti import (KITTI_DEFAULT_IMAGE_SIZE, KittiObject, bottom_corners,
-                              camera_from_calib, camera_from_road_plane, fit_road_plane,
+                              camera_from_calib, camera_from_road_plane, fit_road_plane, fit_side_slope,
                               hfov_deg, image_sizes_from_labels,
                               inside_crop, is_moderate, list_frames, nearest_range,
                               parse_calib_file, parse_label_file, range_error_summary,
@@ -140,6 +140,14 @@ def test_road_plane_fit_ignores_cars_off_the_plane():
     Y[:300] -= 0.4                       # 15% on a kerb, a ramp or mislabelled
     h0, t = fit_road_plane(Y, Z)
     assert h0 == pytest.approx(1.62, abs=0.02) and t == pytest.approx(0.0055, abs=0.0006)
+
+
+def test_side_slope_is_recovered_with_cars_on_kerbs():
+    rng = np.random.default_rng(1)
+    X, Z = rng.uniform(-9, 9, 1000), rng.uniform(4, 60, 1000)
+    Y = 1.62 - 0.01 * Z - 0.03 * X + rng.normal(0, 0.03, X.size)
+    Y[:100] -= 0.4
+    assert fit_side_slope(X, Y, Z) == pytest.approx(-0.03, abs=0.002)
 
 
 @pytest.mark.parametrize('t', [-0.019, 0.0, 0.0055])

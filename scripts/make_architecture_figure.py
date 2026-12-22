@@ -29,11 +29,11 @@ MAIN = [
     ('Dashcam video, any resolution', ['cropped to 2:1'], []),
     ('Detector: D-FINE-M', ['COCO-trained, used zero-shot; the ego hood\'s box is dropped'],
      ['Cityscapes val: 31.4 AP, 47.9 AP50']),
-    ('Metric range from the box bottom', ['flat road: Z = f h / (y2 - v_h); horizon and camera',
-                                          'height self-calibrated from car boxes'],
+    ('Metric range from the box bottom', ['flat road: Z = f h / (y2 - v_h); horizon, camera',
+                                          'height and tilt self-calibrated from car boxes'],
      ['median error by distance, field of view known:',
-      'Cityscapes 3D, detector boxes: 7.3-17.5%',
-      'KITTI, labelled boxes: 4.4-15.2%']),
+      'Cityscapes 3D, detector boxes: 6.8-18.4%',
+      'KITTI, labelled boxes: 4.4-11.7%']),
     ('Tracker', ['matching by box overlap; per object a range Kalman',
                  'filter and a box-scale Kalman filter'],
      ['KITTI tracking, detector boxes: HOTA 70.3 for cars,',
@@ -44,7 +44,7 @@ MAIN = [
       'error at true TTC 0-2 / 2-4 / 4-8 s']),
     ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking, detector boxes: 23 of 26 events, 14 false',
+     ['KITTI tracking, detector boxes: 23 of 26 events, 13 false',
       'in 13.3 min (6 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines
@@ -53,7 +53,7 @@ SIDE = [
     (1, 0, 'SegFormer-B2', ['segmentation and uncertainty views; finds', 'boxes whose wheels are hidden'],
      ['Cityscapes val: 64.2 mIoU']),
     (2, 2, 'Distance intervals (90%)', ['split conformal on two cameras;', 'shown when the FOV is known'],
-     ['coverage 90.9% / 95.9% (new cities /', 'new drives, cameras seen before)']),
+     ['coverage 91.2% / 96.5% (new cities /', 'new drives, cameras seen before)']),
 ]
 
 W = 10.0

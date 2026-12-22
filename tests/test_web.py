@@ -8,7 +8,7 @@ import pytest
 from demo.files import forget_old, uploaded_path
 from visualization.web import CLASS_GROUPS, ROAD_Z, SCENE_H, SCENE_W, ClipPacker, atlas_frame
 
-CAM = {'f': 256.0, 'cx': 256.0, 'horizon_v': 100.0, 'height_m': 1.4, 'height_known': True}
+CAM = {'f': 256.0, 'cx': 256.0, 'horizon_v': 100.0, 'height_m': 1.4, 'tilt': 0.0, 'height_known': True}
 
 
 def _result(level='clear', road=(100, 400), detections=()):

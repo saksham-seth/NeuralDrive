@@ -294,10 +294,9 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
             if t is not None:
                 gt_ttc_in_path.append(t)
         if hor is not None:                      # as the engine: every confident box votes
-            h_old, v_old = cam.height_m, cam.horizon_v
-            cam.horizon_v = hor.update(dets)
-            cam.height_m = hor.height_m
-            tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, cam.horizon_v)
+            h_old, v_old, t_old = cam.height_m, cam.horizon_v, cam.tilt
+            hor.calibrate(cam, dets)
+            tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, cam.horizon_v, cam.tilt - t_old)
         for d in dets:
             # No contact offset: the label boxes are projected 3D boxes, whose
             # bottom is the nearest corner already

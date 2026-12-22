@@ -61,16 +61,17 @@ def _estimate_road_corridor(seg_map, camera=None):
         lp = int(cols[max(0, int(len(cols) * 0.05))])
         rp = int(cols[min(len(cols)-1, int(len(cols) * 0.95))])
 
-        world_z = camera.range_from_row(img_row)
-        wx_l = camera.lateral(lp, world_z)
-        wx_r = camera.lateral(rp, world_z)
+        z_l, z_r = (camera.range_from_row(camera.level_row(img_row, u)) for u in (lp, rp))
+        wx_l = camera.lateral(lp, z_l)
+        wx_r = camera.lateral(rp, z_r)
 
-        cl, rb = world_to_bev(wx_l, world_z)
-        cr, _  = world_to_bev(wx_r, world_z)
+        # With a tilted horizon the two ends of an image row lie at different distances
+        cl, rl = world_to_bev(wx_l, z_l)
+        cr, rr = world_to_bev(wx_r, z_r)
 
-        if 2 < rb < BEV_H - 2:
-            left_pts.append( [np.clip(cl, 0, BEV_W-1), rb])
-            right_pts.append([np.clip(cr, 0, BEV_W-1), rb])
+        if 2 < rl < BEV_H - 2 and 2 < rr < BEV_H - 2:
+            left_pts.append( [np.clip(cl, 0, BEV_W-1), rl])
+            right_pts.append([np.clip(cr, 0, BEV_W-1), rr])
 
     if len(left_pts) < 4:
         return None

@@ -262,6 +262,7 @@ class CameraModel:
     height_m: float       # camera height above the road
     img_h: int = MODEL_H
     img_w: int = MODEL_W
+    tilt: float = 0.0     # rows the horizon falls per column to the right (a camera tilted sideways, or a cross slope)
 
     @classmethod
     def from_prior(cls, crop: CropGeometry, hfov_deg: float = 90.0,
@@ -281,8 +282,12 @@ class CameraModel:
                    img_h=out_h, img_w=out_w)
 
     # ------------------------------------------------------------------
+    def level_row(self, v: float, u: float) -> float:
+        """The row at which the point (u, v) would lie at the image centre, had the horizon no tilt."""
+        return float(v) - self.tilt * (float(u) - self.cx)
+
     def range_from_row(self, v_bottom: float) -> float:
-        """Forward distance (m) of a road-contact point at image row v_bottom."""
+        """Forward distance (m) of a road-contact point at image row v_bottom (level_row with a tilt)."""
         dv = float(v_bottom) - self.horizon_v
         if dv <= 0:
             return MAX_RANGE_M
@@ -318,21 +323,22 @@ class CameraModel:
         if sigma_v_px is None:
             sigma_v_px = box_edge_sigma_px(box)
         u = 0.5 * (x1 + x2)
-        z_ground = self.range_from_row(y2)
+        v = self.level_row(y2, u)
+        z_ground = self.range_from_row(v)
         z = max(z_ground - offset_m, MIN_RANGE_M)
-        valid = y2 > self.horizon_v + 1.0
+        valid = v > self.horizon_v + 1.0
         # The offset is a constant, so the noise is that of the ground range.
         return self.lateral(u, z), z, self.range_sigma(z_ground, sigma_v_px), valid
 
     def row_for_range(self, z: float) -> float:
-        """Inverse of range_from_row: image row where the road is z metres away."""
+        """Inverse of range_from_row: image row where the road is z metres away, at the image centre."""
         return self.horizon_v + self.fy * self.height_m / max(z, 1e-3)
 
 
 class HorizonEstimator:
     """
     Online estimate of the road horizon row and, with fit_height=True, the
-    camera height, from car boxes.
+    camera height and the horizon's sideways tilt, from car boxes.
 
     A car of height H at range Z has box height h = f H / Z and box bottom
     y2 = v_h + f c / Z, where c is the camera height. Eliminating f / Z:
@@ -351,14 +357,28 @@ class HorizonEstimator:
     error is a constant scale, the same at every distance. Needs cars at a
     spread of distances; until then it falls back to the horizon-only rule.
 
+    Tilt (fit_tilt): a dashcam is rarely mounted level. With the horizon falling
+    m rows per column, cars on one side sit lower in the image than cars as far
+    away on the other: y2 = v_h + m (u - cx) + c h / H. On a sample clip m was
+    -0.04 (2.3 deg), and cars 50 m away on the left read 24 m. m is the median
+    slope of what the line above leaves over, fitted in turn with the line, and
+    is used only if it brings the votes closer to it by MIN_TILT_GAIN, and then kept
+    until the votes say otherwise (KEEP_TILT_GAIN): while the cars in view happen
+    to lie on both lines the fit cannot tell, and the camera has not moved.
+
     Boxes cut off by the frame border are skipped (their height is truncated).
     """
+    MIN_TILT_GAIN = 0.15      # smaller median residual, else the horizon stays level
+    KEEP_TILT_GAIN = 0.0      # the same for a tilt already in use
+    MAX_TILT = 0.1            # 5.7 deg
+    TILT_BASE_PX = 40.0       # pairs of votes at least this far apart sideways
+    MIN_TILT_PAIRS = 300
 
     def __init__(self, prior_v: float, height_m: float, img_h: int = MODEL_H,
                  img_w: int = MODEL_W, window: int = 200, min_votes: int = 8,
                  min_height_px: float = 8.0, fit_height: bool = False,
                  min_fit_votes: int = 30, min_spread_px: float = 6.0,
-                 height_bounds: tuple = (0.8, 3.0)):
+                 height_bounds: tuple = (0.8, 3.0), fit_tilt: bool = True):
         self.prior_v = prior_v
         self.prior_height_m = height_m
         self.img_h = img_h
@@ -366,13 +386,15 @@ class HorizonEstimator:
         self.min_votes = min_votes
         self.min_height_px = min_height_px
         self.fit_height = fit_height
+        self.fit_tilt = fit_tilt and fit_height
         self.min_fit_votes = min_fit_votes
         self.min_spread_px = min_spread_px
         self.height_bounds = height_bounds
-        # (h / H in px per metre of object height, y2, h in px)
+        # (h / H in px per metre of object height, y2, h in px, box centre column from the image centre)
         self.pairs: deque[tuple] = deque(maxlen=window)
-        self._fit = None
+        self._fit = (prior_v, height_m, 0.0, False)
         self._fit_dirty = False
+        self._tilted = False
 
     def update(self, detections) -> float:
         for det in detections:
@@ -391,53 +413,77 @@ class HorizonEstimator:
             # vid2 it is at row ~35 of 256. An old lower bound at 15% of the
             # height clipped those votes and biased the estimate to row 49.
             if 0.0 < vote < 0.75 * self.img_h:
-                self.pairs.append((h / obj_h, float(y2), float(h)))
+                self.pairs.append((h / obj_h, float(y2), float(h), (x1 + x2) / 2 - self.img_w / 2))
                 self._fit_dirty = True
         return self.value
 
-    def _joint_fit(self):
-        """(v_h, c) from a Theil-Sen line y2 = v_h + c * s, or None if not enough spread."""
-        if not self.fit_height or len(self.pairs) < self.min_fit_votes:
-            return None
-        p = np.asarray(self.pairs, dtype=np.float64)
-        s, y2, h = p[:, 0], p[:, 1], p[:, 2]
-        q75, q25 = np.percentile(h, [75, 25])
-        if q75 - q25 < self.min_spread_px:
-            return None
-        ds = s[None, :] - s[:, None]
-        dy = y2[None, :] - y2[:, None]
-        use = np.triu(np.abs(ds) * OBJECT_HEIGHT_M['car'] > 2.0, k=1)   # boxes >= 2 px apart in height
-        if use.sum() < self.min_fit_votes:
-            return None
-        c = float(np.clip(np.median(dy[use] / ds[use]), *self.height_bounds))
-        return float(np.median(y2 - c * s)), c
+    def calibrate(self, camera: CameraModel, detections) -> CameraModel:
+        """Take this frame's boxes and set the camera's horizon, height and tilt."""
+        camera.horizon_v = self.update(detections)
+        camera.height_m, camera.tilt = self.height_m, self.tilt
+        return camera
+
+    def _solve(self):
+        """(horizon at the image centre, camera height, tilt, whether the height was fitted)."""
+        n = len(self.pairs)
+        if n == 0:
+            return self.prior_v, self.prior_height_m, 0.0, False
+        s, y2, h, u = np.asarray(self.pairs, dtype=np.float64).T
+        known, steps = False, None
+        if self.fit_height and n >= self.min_fit_votes:
+            q75, q25 = np.percentile(h, [75, 25])
+            ds = s[None, :] - s[:, None]
+            use = np.triu(np.abs(ds) * OBJECT_HEIGHT_M['car'] > 2.0, k=1)   # boxes >= 2 px apart in height
+            known = bool(q75 - q25 >= self.min_spread_px and use.sum() >= self.min_fit_votes)
+            steps = ds[use] if known else None
+
+        def line(y):
+            c = self.prior_height_m
+            if known:
+                c = float(np.clip(np.median((y[None, :] - y[:, None])[use] / steps), *self.height_bounds))
+            return float(np.median(y - c * s)), c
+
+        v, c = line(y2)
+        tilt = 0.0
+        if self.fit_tilt and n >= self.min_fit_votes:
+            du = u[None, :] - u[:, None]
+            apart = np.triu(np.abs(du) >= self.TILT_BASE_PX, k=1)
+            if apart.sum() >= self.MIN_TILT_PAIRS:
+                level, vt, ct = np.median(np.abs(y2 - v - c * s)), v, c
+                for _ in range(4):
+                    left = y2 - vt - ct * s
+                    m = float(np.median((left[None, :] - left[:, None])[apart] / du[apart]))
+                    vt, ct = line(y2 - m * u)
+                tilted = np.median(np.abs(y2 - m * u - vt - ct * s))
+                gain = self.KEEP_TILT_GAIN if self._tilted else self.MIN_TILT_GAIN
+                if tilted <= (1 - gain) * level and abs(m) <= self.MAX_TILT:
+                    v, c, tilt = vt, ct, m
+        self._tilted = tilt != 0
+        trust = min(1.0, n / max(self.min_votes, 1))
+        return trust * v + (1.0 - trust) * self.prior_v, c, tilt, known
 
     def _fitted(self):
         if self._fit_dirty:
-            self._fit = self._joint_fit()
+            self._fit = self._solve()
             self._fit_dirty = False
         return self._fit
 
     @property
     def height_known(self) -> bool:
         """Whether height_m comes from the traffic (the joint fit) or is still the prior."""
-        return self._fitted() is not None
+        return self._fitted()[3]
 
     @property
     def height_m(self) -> float:
         """Camera height: the joint-fit estimate when available, else the prior."""
-        fit = self._fitted()
-        return fit[1] if fit is not None else self.prior_height_m
+        return self._fitted()[1]
+
+    @property
+    def tilt(self) -> float:
+        """Rows the horizon falls per column to the right; 0 while the votes do not ask for one."""
+        return self._fitted()[2]
 
     @property
     def value(self) -> float:
-        fit = self._fitted()
-        if fit is not None:
-            return fit[0]
-        n = len(self.pairs)
-        if n == 0:
-            return self.prior_v
-        p = np.asarray(self.pairs, dtype=np.float64)
-        med = float(np.median(p[:, 1] - self.prior_height_m * p[:, 0]))
-        trust = min(1.0, n / max(self.min_votes, 1))
-        return trust * med + (1.0 - trust) * self.prior_v
+        """Horizon row at the image centre."""
+        return self._fitted()[0]

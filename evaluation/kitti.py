@@ -135,6 +135,21 @@ def fit_road_plane(Y, Z, n_pairs=200_000, min_dz=2.0, seed=0) -> tuple:
     return float(np.median(Y - t * Z)), t
 
 
+def fit_side_slope(X, Y, Z, n_pairs=200_000, min_dx=2.0, rounds=3, seed=0) -> float:
+    """How much the road under labelled objects drops per metre to the right,
+    Y = h0 + t * Z + s * X, fitted in turn with fit_road_plane. In the image such
+    a road has a horizon that falls by s rows per column."""
+    X, Y, Z = (np.asarray(v, dtype=float) for v in (X, Y, Z))
+    i, j = np.random.default_rng(seed).integers(0, len(X), (2, n_pairs))
+    k = np.abs(X[i] - X[j]) > min_dx
+    s = 0.0
+    for _ in range(rounds):
+        h0, t = fit_road_plane(Y - s * X, Z)
+        left = Y - h0 - t * Z
+        s = float(np.median((left[i[k]] - left[j[k]]) / (X[i[k]] - X[j[k]])))
+    return s
+
+
 def camera_from_road_plane(P2: np.ndarray, crop: CropGeometry, h0: float, t: float) -> CameraModel:
     """True intrinsics with a fitted road plane. A ground point at depth Z sits
     at row cy + f*t + f*h0/Z: the ground-plane model with horizon cy + f*t and

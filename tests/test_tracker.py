@@ -202,6 +202,33 @@ def test_horizon_change_maps_range_exactly():
     assert tr.tracks[0].range_kf.x[1] == pytest.approx(f * c / (f * c / 20.0 - 4.0))
 
 
+def test_tilt_change_moves_tracks_by_their_column():
+    """The horizon starts to fall by 0.05 rows per column: a car 64 columns right of the centre
+    is then 3.2 rows less below it, one at the centre is unchanged."""
+    f, c = 256.0, 1.5
+    tr = Tracker(frame_dt=0.2)
+    tr.update([_det([300, 50, 340, 80], z=20.0, x=64.0 * 20.0 / f), _det([100, 50, 200, 150], z=20.0, x=0.0)])
+    tr.apply_camera_change(f, c, 100.0, c, 100.0, tilt_change=0.05)
+    side, middle = sorted((t.range_kf.x for t in tr.tracks), key=lambda s: -s[0])
+    assert side[1] == pytest.approx(f * c / (f * c / 20.0 - 3.2))
+    assert side[0] / side[1] == pytest.approx(64.0 / f)               # still in the same column
+    assert middle[1] == pytest.approx(20.0)
+
+
+def test_track_pushed_to_the_horizon_starts_again():
+    """A car 90 m away is 4.3 rows below the horizon. If the horizon drops by 4, that row would mean over
+    1 km, and the filter then took every later measurement for an outlier."""
+    f, c = 256.0, 1.5
+    tr = Tracker(frame_dt=0.1)
+    box = [250, 95, 262, 104.3]
+    for _ in range(3):
+        tr.update([_det(box, z=90.0)])
+    tr.apply_camera_change(f, c, 100.0, c, 104.0)
+    assert tr.tracks[0].range_kf is None
+    out = tr.update([_det(box, z=60.0)])
+    assert out[0]['world_z'] == pytest.approx(60.0)
+
+
 def test_horizon_change_maps_an_offset_track_through_its_ground_range():
     """With a contact offset d the state is the ground range minus d: the
     re-expression must go through the ground range, then subtract d again."""

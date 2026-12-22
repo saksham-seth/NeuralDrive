@@ -103,12 +103,11 @@ class WarningPipeline:
             self.horizon = HorizonEstimator(self.camera.horizon_v, self.cam_height_m,
                                             fit_height=self.fit_cam_height)
         confident = [d for d in raw_dets if d['confidence'] >= self.tracker.high_thresh]
-        height_old, horizon_old = self.camera.height_m, self.camera.horizon_v
-        self.camera.horizon_v = self.horizon.update(confident)
-        self.camera.height_m  = self.horizon.height_m
+        height_old, horizon_old, tilt_old = self.camera.height_m, self.camera.horizon_v, self.camera.tilt
+        self.horizon.calibrate(self.camera, confident)
         # Tracks hold ranges under the old calibration: convert, don't read it as motion
         self.tracker.apply_camera_change(self.camera.fy, height_old, horizon_old,
-                                         self.camera.height_m, self.camera.horizon_v)
+                                         self.camera.height_m, self.camera.horizon_v, self.camera.tilt - tilt_old)
 
         for det in raw_dets:
             # Range to the nearest point, not to the lowest visible one

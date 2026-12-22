@@ -31,7 +31,7 @@ import math
 import numpy as np
 
 from models.detector import CLASS_GROUP as _CLASS_GROUP
-from models.geometry import MIN_RANGE_M, box_edge_sigma_px
+from models.geometry import MAX_RANGE_M, MIN_RANGE_M, box_edge_sigma_px
 
 
 def iou_matrix(a, b):
@@ -465,10 +465,11 @@ class Tracker:
             d['expansion_sigma'] = math.sqrt(float(t.scale_kf.P[1, 1])) / zh
         return d
 
-    def apply_camera_change(self, f_px, height_old, horizon_old, height_new, horizon_new):
+    def apply_camera_change(self, f_px, height_old, horizon_old, height_new, horizon_new, tilt_change=0.0):
         """
         Re-express every track's range state after the camera height or
         horizon estimate changed, so a calibration update is not read as motion.
+        tilt_change: by how much the horizon's slope across the image changed.
 
         A track at range Z was measured from a box bottom y2 whose ground range
         is G = Z + d (d = the track's contact offset), with
@@ -477,9 +478,8 @@ class Tracker:
         Lateral position scales by Z' / Z. Velocities and covariances go
         through the Jacobian, dZ'/dZ = (c_old / c_new) (G' / G)^2.
         """
-        if height_old == height_new and horizon_old == horizon_new:
+        if height_old == height_new and horizon_old == horizon_new and tilt_change == 0:
             return
-        dv = (horizon_new - horizon_old) / f_px
         for t in self.tracks:
             kf = t.range_kf
             if kf is None:
@@ -489,8 +489,12 @@ class Tracker:
                 continue
             d = t.range_offset_m
             g = z + d
+            dv = (horizon_new - horizon_old) / f_px + tilt_change * x / z    # at the track's column
             denom = height_old / g - dv
-            if denom <= 1e-6:              # would now sit above the horizon: leave it
+            if denom <= 0 or height_new / denom > MAX_RANGE_M:
+                # Now at or above the horizon, where rows say nothing about distance:
+                # start again from the next box rather than from a range of 500 m
+                t.range_kf = None
                 continue
             sg = (height_new / denom) / g  # G' / G
             z_new = g * sg - d

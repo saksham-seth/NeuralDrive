@@ -51,7 +51,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from evaluation.kitti import (KITTI_CAMERA_HEIGHT_M, VEHICLE_TYPES,
-                              calib_group_key, camera_from_road_plane, fit_road_plane,
+                              calib_group_key, camera_from_road_plane, fit_road_plane, fit_side_slope,
                               image_sizes_from_labels, load_drive_mapping,
                               camera_from_calib, hfov_deg, inside_crop, is_moderate,
                               list_frames, nearest_range, parse_calib_file, parse_label_file,
@@ -65,6 +65,8 @@ MODES = ('oracle', 'level', 'prior', 'prior_horizon', 'prior_selfcal', 'truefov_
          'truefov_selfcal', 'detected')
 ROAD_PLANE_Z = (3.0, 80.0)     # vehicles used to fit the oracle's road plane (bottom-centre depth, m)
 DRIVE_PLANE_MIN = 30           # vehicle labels a drive needs for its own road plane (else its day's)
+SIDE_SLOPE_MIN = 60            # and for the road's sideways slope, with the vehicles spread over
+SIDE_SLOPE_SPREAD_M = 5.0      # this many metres (10th to 90th percentile)
 SELFCAL = {'prior_selfcal', 'truefov_selfcal', 'detected'}
 PRIOR_HFOV, PRIOR_HEIGHT = 90.0, 1.35
 GROUPS = {'vehicle': VEHICLE_TYPES, 'pedestrian': ('Pedestrian',)}
@@ -76,16 +78,27 @@ def _horizon_votes(objs, crop):
             for o in objs if o.type == 'Car' and o.truncated <= 0.3 and o.occluded <= 1]
 
 
-def road_planes(root, frames, unit_of, min_points=20):
-    """(h0, t) of the road plane per unit (camera set-up or drive), fitted to
-    the 3D labels of its vehicles. unit_of(fid, P2) names a frame's unit."""
+def vehicle_positions(root, frames, unit_of):
+    """{unit: [(X, Y, Z)]} of the labelled vehicles, bottom centre in the camera
+    frame. unit_of(fid, P2) names a frame's unit (camera set-up or drive)."""
     pts = {}
     for fid in frames:
         P2 = parse_calib_file(os.path.join(root, 'training', 'calib', fid + '.txt'))
         for o in parse_label_file(os.path.join(root, 'training', 'label_2', fid + '.txt')):
             if o.type in VEHICLE_TYPES and ROAD_PLANE_Z[0] < o.location[2] < ROAD_PLANE_Z[1]:
-                pts.setdefault(unit_of(fid, P2), []).append((o.location[1], o.location[2]))
-    return {k: fit_road_plane(*np.array(v).T) for k, v in pts.items() if len(v) >= min_points}
+                pts.setdefault(unit_of(fid, P2), []).append(o.location)
+    return {k: np.array(v) for k, v in pts.items()}
+
+
+def road_planes(positions, min_points=20):
+    """(h0, t) of the road plane per unit, fitted to the 3D labels of its vehicles."""
+    return {k: fit_road_plane(p[:, 1], p[:, 2]) for k, p in positions.items() if len(p) >= min_points}
+
+
+def side_slopes(positions):
+    """The road's sideways slope per drive, where enough vehicles are spread across it."""
+    return {k: fit_side_slope(*p.T) for k, p in positions.items() if len(p) >= SIDE_SLOPE_MIN
+            and np.subtract(*np.percentile(p[:, 0], [90, 10])) >= SIDE_SLOPE_SPREAD_M}
 
 
 def evaluate(root, frames, modes, device=None, return_records=False, drives=None):
@@ -114,9 +127,12 @@ def evaluate(root, frames, modes, device=None, return_records=False, drives=None
     # with different rectified cameras, so a single estimator over all frames
     # would mix cameras and roads the demo never mixes.
     cams, horizons, setups, drive_info = {}, {}, {}, {}
-    road = road_planes(root, frames, lambda f, P2: calib_group_key(P2)) if 'oracle' in modes else {}
-    drive_road = (road_planes(root, frames, lambda f, P2: drives[f][1], DRIVE_PLANE_MIN)
-                  if 'oracle' in modes and drives is not None else {})
+    road = (road_planes(vehicle_positions(root, frames, lambda f, P2: calib_group_key(P2)))
+            if 'oracle' in modes else {})
+    drive_road, drive_slope = {}, {}
+    if 'oracle' in modes and drives is not None:
+        positions = vehicle_positions(root, frames, lambda f, P2: drives[f][1])
+        drive_road, drive_slope = road_planes(positions, DRIVE_PLANE_MIN), side_slopes(positions)
     meta = None
     label_sizes = size_groups = None
     size_sources = set()
@@ -168,6 +184,8 @@ def evaluate(root, frames, modes, device=None, return_records=False, drives=None
             if unit in drive_road and 'road_plane_horizon_row' not in info:
                 rp = camera_from_road_plane(P2, crop, *drive_road[unit])
                 info.update(road_plane_horizon_row=rp.horizon_v, road_plane_height_m=rp.height_m)
+            if unit in drive_slope:
+                info['road_side_slope'] = drive_slope[unit]
 
         def estimator(m):
             if (unit, m) not in horizons:
@@ -184,10 +202,7 @@ def evaluate(root, frames, modes, device=None, return_records=False, drives=None
                         ('truefov_horizon', true_cam), ('truefov_selfcal', true_cam)):
             if m not in modes:
                 continue
-            cam = CameraModel(**{**base.__dict__, 'height_m': PRIOR_HEIGHT})
-            cam.horizon_v = estimator(m).update(votes)
-            cam.height_m = estimator(m).height_m
-            cams[m] = cam
+            cams[m] = estimator(m).calibrate(CameraModel(**{**base.__dict__, 'height_m': PRIOR_HEIGHT}), votes)
 
         eligible = [o for o in objs if o.type in sum(GROUPS.values(), ())
                     and is_moderate(o) and inside_crop(o.box, crop)]
@@ -210,9 +225,7 @@ def evaluate(root, frames, modes, device=None, return_records=False, drives=None
             src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
             dets = [d for d in detector.detect(src, (MODEL_H, MODEL_W))
                     if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
-            cam = CameraModel(**{**prior_cam.__dict__})
-            cam.horizon_v = estimator('detected').update(dets)
-            cam.height_m = estimator('detected').height_m
+            cam = estimator('detected').calibrate(CameraModel(**prior_cam.__dict__), dets)
             for g, types in GROUPS.items():
                 gts = [o for o in eligible if o.type in types]
                 if not gts:
@@ -256,7 +269,8 @@ def evaluate(root, frames, modes, device=None, return_records=False, drives=None
     if drive_info:
         out['drives'] = [
             {**d, 'final_horizon_row': {m: h.value for (k, m), h in horizons.items() if k == name},
-             'final_camera_height_m': {m: h.height_m for (k, m), h in horizons.items() if k == name}}
+             'final_camera_height_m': {m: h.height_m for (k, m), h in horizons.items() if k == name},
+             'final_tilt': {m: h.tilt for (k, m), h in horizons.items() if k == name}}
             for name, d in sorted(drive_info.items(), key=lambda kv: -kv[1]['n_frames'])]
     if setups:
         out['camera_setups'] = [
@@ -317,6 +331,18 @@ def to_markdown(res):
                 L.append(f"| {k} | {np.median(dh):.1f} / {np.percentile(dh, 90):.1f} | "
                          f"{np.median(dz):.2f} / {np.percentile(dz, 90):.2f} |")
             L.append("")
+        sloped = [d for d in dr if 'road_side_slope' in d]
+        k = next((k for k in ('truefov_selfcal', 'prior_selfcal') if k in est_modes), None)
+        if sloped and k:
+            true, got = (np.degrees(np.arctan(v)) for v in ([d['road_side_slope'] for d in sloped],
+                                                            [d['final_tilt'][k] for d in sloped]))
+            on = got != 0
+            L.append(f"Sideways slope of the road against the camera, from the 3D labels of the {len(sloped)} drives with at "
+                     f"least {SIDE_SLOPE_MIN} vehicles spread over {SIDE_SLOPE_SPREAD_M:.0f} m: median {np.median(np.abs(true)):.1f} deg. "
+                     f"The calibration ({k}) fits a tilt in {on.sum()} of them" + (
+                         f", with the right sign in {np.sum(np.sign(true[on]) == np.sign(got[on]))} and a median error of "
+                         f"{np.median(np.abs(true[on] - got[on])):.1f} deg (taking those roads as level: "
+                         f"{np.median(np.abs(true[on])):.1f} deg)" if on.any() else "") + ".\n")
     pct = lambda d, k: 'n/a' if k not in d else f"{100 * d[k]:+.1f}%" if k == 'bias_rel' else f"{100 * d[k]:.1f}%"
     for g in GROUPS:
         L.append(f"\n## {g.capitalize()}s\n")

@@ -41,6 +41,7 @@ import argparse
 import glob
 import json
 import os
+import pickle
 import sys
 import time
 from datetime import datetime, timezone
@@ -54,7 +55,7 @@ from evaluation.cityscapes3d import (VEHICLE_LABELS, camera_from_sensor, hfov_de
                                      nearest_range, parse_gtbbox3d, to_model_box)
 from evaluation.kitti import range_error_summary
 from inference.engine import MODEL_H, MODEL_W
-from models.detector import CLASS_GROUP
+from models.detector import CLASS_GROUP, is_ego_vehicle
 from models.geometry import CameraModel, HorizonEstimator, compute_crop, contact_offset_m
 from models.prediction.tracker import greedy_match, iou_matrix
 
@@ -81,14 +82,29 @@ def list_samples(root, split):
              .replace('_gtBbox3d.json', '_leftImg8bit.png')) for f in files]
 
 
+def saved_detections(samples):
+    """{label file: confident boxes} from the network output that study_hidden_objects.py
+    saves per split, or None if it does not cover these images."""
+    from models.detector import DEFAULT_THRESHOLD
+    split_dir = os.path.dirname(os.path.dirname(samples[0][0]))
+    path = os.path.join(os.path.dirname(os.path.dirname(split_dir)), 'perception', os.path.basename(split_dir) + '.pkl')
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as f:
+        saved = {os.path.basename(label): [d for d in dets if d['confidence'] >= DEFAULT_THRESHOLD]
+                 for label, _, dets, _ in pickle.load(f)}
+    return saved if all(os.path.basename(label) in saved for label, _ in samples) else None
+
+
 def evaluate(samples, modes, device=None, return_records=False):
     records = {m: {k: [] for k in ('gt', 'pred', 'sigma', 'valid', 'city')} for m in modes}
     n_eligible_by_bin = []
-    detector = None
-    if any(m in DETECTED for m in modes):
+    detected = any(m in DETECTED for m in modes)
+    saved = saved_detections(samples) if detected else None
+    if detected and saved is None:
         import cv2
         import torch
-        from models.detector import Detector, is_ego_vehicle
+        from models.detector import Detector
         detector = Detector(device=torch.device(device or 'cpu'))
     horizons, cities = {}, {}
     t0 = time.time()
@@ -114,10 +130,7 @@ def evaluate(samples, modes, device=None, return_records=False):
         cams = {'calibrated_full': cal_cam, 'calibrated_raw': cal_cam, 'calibrated': cal_cam}
         for m, base in (('truefov_selfcal', true_cam), ('prior_selfcal', prior_cam)):
             if m in modes:
-                cam = CameraModel(**base.__dict__)
-                cam.horizon_v = estimator(m).update(votes)
-                cam.height_m = estimator(m).height_m
-                cams[m] = cam
+                cams[m] = estimator(m).calibrate(CameraModel(**base.__dict__), votes)
 
         def record(m, cam, box_model, b, cls):
             off = 0.0 if m in RAW else contact_offset_m(cls)
@@ -132,11 +145,14 @@ def evaluate(samples, modes, device=None, return_records=False):
                     box = b.amodal if m == 'calibrated_full' else b.modal
                     record(m, cams[m], to_model_box(box, crop), b, LABEL_CLASS[b.label])
 
-        if detector is not None:
-            img = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
-            src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
-            dets = [d for d in detector.detect(src, (MODEL_H, MODEL_W))
-                    if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
+        if detected:
+            if saved is None:
+                img = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
+                src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
+                dets = detector.detect(src, (MODEL_H, MODEL_W))
+            else:
+                dets = saved[os.path.basename(lab)]
+            dets = [d for d in dets if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
             cand = [d for d in dets if CLASS_GROUP.get(d['class_name']) == 'vehicle']
             matches = []
             if eligible and cand:
@@ -146,9 +162,7 @@ def evaluate(samples, modes, device=None, return_records=False):
                             ('detected_prior', prior_cam)):
                 if m not in modes:
                     continue
-                cam = CameraModel(**base.__dict__)
-                cam.horizon_v = estimator(m).update(dets)
-                cam.height_m = estimator(m).height_m
+                cam = estimator(m).calibrate(CameraModel(**base.__dict__), dets)
                 for gi, dj in matches:
                     record(m, cam, cand[dj]['box'], eligible[gi], cand[dj]['class_name'])
         if (i + 1) % 100 == 0:

@@ -9,71 +9,61 @@ the middle half of its width. geometry.OCCLUDER_CLASSES (wall, fence, pole,
 vegetation, person, rider, bicycle) under the box = something stands in front
 of the wheels.
 
-    python scripts/study_contact_occlusion.py --split train     # ~12 min
-    python scripts/study_contact_occlusion.py --split val       # ~2 min
+    python scripts/study_contact_occlusion.py --split train     # ~10 min, ~1 min from saved output
+    python scripts/study_contact_occlusion.py --split val       # ~2 min, ~10 s from saved output
 
 -> results/distance/contact_occlusion_<split>.{json,md}. The rule was proposed
-looking at val (and at vid2's median wall) and confirmed on train.
+looking at val (and at vid2's median wall) and confirmed on train. The networks'
+output is shared with study_hidden_objects.py (data/cityscapes/perception/).
 """
 import argparse
 import json
 import os
+import pickle
 import sys
 from datetime import datetime, timezone
 
-import cv2
 import numpy as np
-import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import evaluate_cityscapes3d as ev
 from evaluation.cityscapes3d import camera_from_sensor, is_moderate, nearest_range, parse_gtbbox3d, to_model_box
-from inference.engine import to_model_frame
-from models.detector import CLASS_GROUP, Detector, is_ego_vehicle
+from models.detector import CLASS_GROUP, is_ego_vehicle
 from models.geometry import (OCCLUDER_CLASSES, CameraModel, HorizonEstimator, compute_crop, contact_offset_m,
                              contact_visible, label_under_box)
 from models.prediction.tracker import greedy_match, iou_matrix
-from models.segformer_module import SegFormerModule
+from study_hidden_objects import CONFIDENT, perceive
 
 CLASS_NAMES = ['road', 'sidewalk', 'building', 'wall', 'fence', 'pole', 'traffic light', 'traffic sign',
                'vegetation', 'terrain', 'sky', 'person', 'rider', 'car', 'truck', 'bus', 'train', 'motorcycle',
                'bicycle']
 
 
-def collect(samples, device):
-    det, seg = Detector(device=device), SegFormerModule(device)
+def collect(items):
+    """One row per matched vehicle. items = (labels, image, detections, segmentation) per image."""
     rows, hor = [], {}
-    for i, (lab, img_path) in enumerate(samples):
-        sensor, (W, H), boxes = parse_gtbbox3d(lab)
-        city = os.path.basename(os.path.dirname(lab))
+    for label, _, dets, seg in items:
+        sensor, (W, H), boxes = parse_gtbbox3d(label)
+        city = os.path.basename(os.path.dirname(label))
         crop = compute_crop(H, W, ev.MODEL_H, ev.MODEL_W)
-        cal = camera_from_sensor(sensor, crop)
-        cam = CameraModel(**{**cal.__dict__, 'horizon_v': cal.cy, 'height_m': ev.PRIOR_HEIGHT})
-        prior = CameraModel.from_prior(crop, ev.PRIOR_HFOV, ev.PRIOR_HEIGHT)
         if city not in hor:
+            prior = CameraModel.from_prior(crop, ev.PRIOR_HFOV, ev.PRIOR_HEIGHT)
             hor[city] = HorizonEstimator(prior.horizon_v, ev.PRIOR_HEIGHT, fit_height=True)
         eligible = [b for b in boxes if b.label in ev.VEHICLE_LABELS and is_moderate(b, crop)]
-        img = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
-        src = img[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
-        dets = [d for d in det.detect(src, (ev.MODEL_H, ev.MODEL_W))
-                if not is_ego_vehicle(d['box'], ev.MODEL_H, ev.MODEL_W)]
-        cam.horizon_v = hor[city].update(dets)          # as evaluate_cityscapes3d: every image votes
-        cam.height_m = hor[city].height_m
+        dets = [d for d in dets if d['confidence'] >= CONFIDENT and not is_ego_vehicle(d['box'], ev.MODEL_H, ev.MODEL_W)]
+        cam = hor[city].calibrate(CameraModel(**camera_from_sensor(sensor, crop).__dict__), dets)   # every image votes
         cand = [d for d in dets if CLASS_GROUP.get(d['class_name']) == 'vehicle']
-        if eligible and cand:
-            with torch.no_grad():
-                labels = seg.predict(to_model_frame(img)).argmax(0).numpy()
-            iou = iou_matrix([to_model_box(b.modal, crop) for b in eligible], [d['box'] for d in cand])
-            for gi, dj in greedy_match(iou, 0.5):
-                d = cand[dj]
-                _, z, _, ok = cam.box_to_world(d['box'], offset_m=contact_offset_m(d['class_name']))
-                if ok and contact_visible(d['box']):
-                    rows.append({'gt': float(nearest_range(eligible[gi], sensor)), 'z': float(z),
-                                 'under': label_under_box(d['box'], labels)})
-        if (i + 1) % 250 == 0:
-            print(f'  {i + 1}/{len(samples)} images, {len(rows)} vehicles', flush=True)
+        if not eligible or not cand:
+            continue
+        iou = iou_matrix([to_model_box(b.modal, crop) for b in eligible], [d['box'] for d in cand])
+        for gi, dj in greedy_match(iou, 0.5):
+            d = cand[dj]
+            _, z, _, ok = cam.box_to_world(d['box'], offset_m=contact_offset_m(d['class_name']))
+            if ok and contact_visible(d['box']):
+                rows.append({'gt': float(nearest_range(eligible[gi], sensor)), 'z': float(z),
+                             'under': label_under_box(d['box'], seg)})
     return rows
 
 
@@ -95,12 +85,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', default='data/cityscapes')
     ap.add_argument('--split', default='train', choices=('train', 'val'))
-    ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--out', default='results/distance')
-    ap.add_argument('--device', default='mps' if torch.backends.mps.is_available() else 'cpu')
     args = ap.parse_args()
-    samples = ev.list_samples(args.root, args.split)[:args.limit]
-    res = summarise(collect(samples, torch.device(args.device)))
+    samples = ev.list_samples(args.root, args.split)
+    path = os.path.join(args.root, 'perception', args.split + '.pkl')
+    if os.path.exists(path):
+        with open(path, 'rb') as f:
+            items = pickle.load(f)
+    else:
+        items = perceive(samples, path)
+    res = summarise(collect(items))
     res.update(split=args.split, n_images=len(samples),
                generated=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'))
     os.makedirs(args.out, exist_ok=True)

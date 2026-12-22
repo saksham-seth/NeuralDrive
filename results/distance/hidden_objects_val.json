@@ -1,21 +1,21 @@
 {
   "split": "val",
   "n_images": 500,
-  "generated": "2026-12-22 08:27 UTC",
+  "generated": "2026-12-22 15:50 UTC",
   "vehicles": {
     "hidden": {
       "n": 38,
       "share": 0.01645021645021645,
-      "median_abs_err": 0.3354118043983492,
-      "median_err": 0.216901566474462,
+      "median_abs_err": 0.291515951264823,
+      "median_err": 0.225838977791951,
       "share_over_50pct": 0.3157894736842105
     },
     "rest": {
       "n": 2272,
       "share": 0.9835497835497835,
-      "median_abs_err": 0.1446624337225012,
-      "median_err": 0.01384341748547501,
-      "share_over_50pct": 0.09903169014084508
+      "median_abs_err": 0.13971870850044155,
+      "median_err": 0.017380888534917475,
+      "share_over_50pct": 0.10695422535211267
     }
   },
   "people": {

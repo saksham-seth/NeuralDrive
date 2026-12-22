@@ -6,13 +6,13 @@
     "mean_track_s": 2.525899832589286,
     "share_tracks_ge_2s": 0.23214285714285715,
     "shown_per_confident": 0.9494609164420486,
-    "median_dv_per_frame": 0.2696496458416891,
-    "nis_mean": 1.4423227616693797,
-    "nis_median": 0.44854166751811897,
-    "nis_mean_under_20m": 0.4433074261468003,
-    "nis_mean_20m_plus": 1.717874097119989,
-    "nis_share_over_999": 0.014234875444839857,
-    "range_updates": 1124
+    "median_dv_per_frame": 0.29585109176561275,
+    "nis_mean": 1.4332262930273139,
+    "nis_median": 0.47129001970263795,
+    "nis_mean_under_20m": 0.9175631861512653,
+    "nis_mean_20m_plus": 1.558001306040148,
+    "nis_share_over_999": 0.008620689655172414,
+    "range_updates": 1160
   },
   "vid2.mp4": {
     "frames": 132,
@@ -21,13 +21,13 @@
     "mean_track_s": 1.6536127450980391,
     "share_tracks_ge_2s": 0.2647058823529412,
     "shown_per_confident": 0.8764629388816645,
-    "median_dv_per_frame": 0.2415301637425209,
-    "nis_mean": 2.0753121934553107,
-    "nis_median": 0.881415371338225,
-    "nis_mean_under_20m": 0.6880098907330101,
-    "nis_mean_20m_plus": 2.2723721796374563,
-    "nis_share_over_999": 0.009950248756218905,
-    "range_updates": 402
+    "median_dv_per_frame": 0.2765015482258324,
+    "nis_mean": 2.4403408313939083,
+    "nis_median": 0.9627578571743641,
+    "nis_mean_under_20m": 0.7112817333349145,
+    "nis_mean_20m_plus": 2.6880866126083314,
+    "nis_share_over_999": 0.007832898172323759,
+    "range_updates": 383
   },
   "vid3.mp4": {
     "frames": 132,
@@ -36,12 +36,12 @@
     "mean_track_s": 4.749188888888889,
     "share_tracks_ge_2s": 0.5925925925925926,
     "shown_per_confident": 0.9704545454545455,
-    "median_dv_per_frame": 0.13922413712561355,
-    "nis_mean": 1.01780339595909,
-    "nis_median": 0.19655633078101226,
-    "nis_mean_under_20m": 2.4295472097266697,
-    "nis_mean_20m_plus": 0.8537102149159804,
-    "nis_share_over_999": 0.011187607573149742,
-    "range_updates": 1162
+    "median_dv_per_frame": 0.2042671054331695,
+    "nis_mean": 1.2724273492575935,
+    "nis_median": 0.31967318238712483,
+    "nis_mean_under_20m": 1.9812310653796994,
+    "nis_mean_20m_plus": 1.2227326237730178,
+    "nis_share_over_999": 0.01206896551724138,
+    "range_updates": 1160
   }
 }

@@ -96,7 +96,7 @@ def city_rows(items):
             prior = CameraModel.from_prior(crop, ev.PRIOR_HFOV, ev.PRIOR_HEIGHT)
             horizon = HorizonEstimator(prior.horizon_v, ev.PRIOR_HEIGHT, fit_height=True)
         dets = [d for d in dets if d['confidence'] >= CONFIDENT and not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
-        cam = CameraModel(**{**cal.__dict__, 'horizon_v': horizon.update(dets), 'height_m': horizon.height_m})
+        cam = horizon.calibrate(CameraModel(**cal.__dict__), dets)
         objects = labelled_objects(label, crop)
         image_rows = []
         for d in dets:

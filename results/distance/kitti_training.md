@@ -18,9 +18,11 @@ Online calibration per drive: 141 drives, each run as a video (its frames in tim
 | Mode | Horizon row error (model px) | Camera height error (m) |
 |---|---|---|
 | prior_horizon | 6.4 / 10.2 | 0.32 / 0.49 |
-| prior_selfcal | 1.4 / 7.6 | 0.09 / 0.33 |
+| prior_selfcal | 1.5 / 8.2 | 0.09 / 0.44 |
 | truefov_horizon | 6.4 / 10.2 | 0.32 / 0.49 |
-| truefov_selfcal | 1.4 / 7.6 | 0.09 / 0.33 |
+| truefov_selfcal | 1.5 / 8.2 | 0.09 / 0.44 |
+
+Sideways slope of the road against the camera, from the 3D labels of the 37 drives with at least 60 vehicles spread over 5 m: median 1.3 deg. The calibration (truefov_selfcal) fits a tilt in 21 of them, with the right sign in 19 and a median error of 0.4 deg (taking those roads as level: 1.4 deg).
 
 
 ## Vehicles
@@ -47,21 +49,21 @@ Online calibration per drive: 141 drives, each run as a video (its frames in tim
 | prior_horizon | 10-20 m | 3631 | 2.89 m | 19.8% | -19.7% | 5.1% | 11.6% | 0.0% |
 | prior_horizon | 20-40 m | 7119 | 4.33 m | 15.7% | -12.5% | 17.5% | 33.6% | 0.0% |
 | prior_horizon | 40+ m | 2042 | 9.39 m | 20.3% | -0.1% | 22.6% | 46.6% | 1.2% |
-| prior_selfcal | all | 13749 | 3.10 m | 14.1% | -12.9% | 13.3% | 27.6% | 0.0% |
-| prior_selfcal | 0-10 m | 957 | 1.11 m | 14.3% | -14.3% | 4.3% | 14.4% | 0.0% |
-| prior_selfcal | 10-20 m | 3631 | 1.99 m | 13.8% | -13.7% | 8.7% | 21.0% | 0.0% |
-| prior_selfcal | 20-40 m | 7119 | 3.95 m | 14.0% | -12.8% | 13.8% | 28.4% | 0.0% |
-| prior_selfcal | 40+ m | 2042 | 7.66 m | 16.4% | -9.0% | 24.0% | 42.5% | 0.2% |
+| prior_selfcal | all | 13749 | 3.04 m | 14.0% | -13.3% | 12.0% | 26.5% | 0.0% |
+| prior_selfcal | 0-10 m | 957 | 1.16 m | 14.6% | -14.6% | 3.2% | 10.6% | 0.0% |
+| prior_selfcal | 10-20 m | 3631 | 1.97 m | 13.8% | -13.7% | 7.3% | 18.4% | 0.0% |
+| prior_selfcal | 20-40 m | 7119 | 3.77 m | 13.4% | -12.5% | 14.0% | 29.9% | 0.0% |
+| prior_selfcal | 40+ m | 2042 | 7.80 m | 16.8% | -14.1% | 17.7% | 36.4% | 0.2% |
 | truefov_horizon | all | 13749 | 2.22 m | 10.9% | -1.8% | 25.0% | 47.7% | 0.2% |
 | truefov_horizon | 0-10 m | 957 | 0.82 m | 10.3% | -10.3% | 19.4% | 36.3% | 0.0% |
 | truefov_horizon | 10-20 m | 3631 | 1.27 m | 8.6% | -6.8% | 26.5% | 51.0% | 0.0% |
 | truefov_horizon | 20-40 m | 7119 | 3.05 m | 10.9% | +1.7% | 27.1% | 49.6% | 0.0% |
 | truefov_horizon | 40+ m | 2042 | 10.80 m | 23.1% | +16.0% | 17.7% | 40.4% | 1.2% |
-| truefov_selfcal | all | 13749 | 1.70 m | 7.6% | +1.1% | 31.9% | 57.9% | 0.0% |
-| truefov_selfcal | 0-10 m | 957 | 0.36 m | 4.4% | -0.4% | 46.7% | 75.7% | 0.0% |
-| truefov_selfcal | 10-20 m | 3631 | 0.85 m | 5.8% | +0.2% | 36.2% | 66.5% | 0.0% |
-| truefov_selfcal | 20-40 m | 7119 | 2.32 m | 8.2% | +1.3% | 29.8% | 54.2% | 0.0% |
-| truefov_selfcal | 40+ m | 2042 | 7.29 m | 15.2% | +5.7% | 24.8% | 47.2% | 0.2% |
+| truefov_selfcal | all | 13749 | 1.56 m | 6.9% | +0.3% | 35.3% | 62.4% | 0.0% |
+| truefov_selfcal | 0-10 m | 957 | 0.35 m | 4.4% | -0.9% | 46.7% | 74.0% | 0.0% |
+| truefov_selfcal | 10-20 m | 3631 | 0.77 m | 5.2% | -0.0% | 41.5% | 71.1% | 0.0% |
+| truefov_selfcal | 20-40 m | 7119 | 2.10 m | 7.4% | +1.0% | 32.3% | 59.0% | 0.0% |
+| truefov_selfcal | 40+ m | 2042 | 5.49 m | 11.7% | -1.6% | 29.2% | 53.6% | 0.2% |
 
 ## Pedestrians
 
@@ -87,18 +89,18 @@ Online calibration per drive: 141 drives, each run as a video (its frames in tim
 | prior_horizon | 10-20 m | 1092 | 2.80 m | 20.5% | -17.1% | 12.1% | 22.8% | 0.0% |
 | prior_horizon | 20-40 m | 843 | 5.66 m | 21.4% | -9.6% | 14.8% | 29.5% | 0.0% |
 | prior_horizon | 40+ m | 89 | 21.64 m | 45.8% | +16.7% | 11.2% | 25.8% | 0.0% |
-| prior_selfcal | all | 2810 | 2.00 m | 17.0% | -14.3% | 12.7% | 25.1% | 0.0% |
-| prior_selfcal | 0-10 m | 786 | 1.31 m | 16.9% | -16.8% | 5.0% | 11.6% | 0.0% |
-| prior_selfcal | 10-20 m | 1092 | 2.29 m | 16.6% | -13.1% | 14.4% | 26.6% | 0.0% |
-| prior_selfcal | 20-40 m | 843 | 4.74 m | 17.9% | -9.5% | 17.1% | 34.6% | 0.0% |
-| prior_selfcal | 40+ m | 89 | 9.16 m | 19.1% | +3.1% | 18.0% | 37.1% | 0.0% |
+| prior_selfcal | all | 2810 | 2.12 m | 17.5% | -14.8% | 11.1% | 23.4% | 0.0% |
+| prior_selfcal | 0-10 m | 786 | 1.32 m | 17.0% | -17.0% | 4.6% | 10.9% | 0.0% |
+| prior_selfcal | 10-20 m | 1092 | 2.43 m | 18.0% | -14.5% | 10.6% | 22.6% | 0.0% |
+| prior_selfcal | 20-40 m | 843 | 4.55 m | 17.1% | -8.2% | 16.6% | 35.1% | 0.0% |
+| prior_selfcal | 40+ m | 89 | 13.60 m | 28.6% | -4.3% | 21.3% | 32.6% | 0.0% |
 | truefov_horizon | all | 2810 | 1.61 m | 12.1% | -4.0% | 21.5% | 42.7% | 0.0% |
 | truefov_horizon | 0-10 m | 786 | 0.50 m | 6.9% | -6.0% | 34.2% | 61.7% | 0.0% |
 | truefov_horizon | 10-20 m | 1092 | 1.72 m | 12.7% | -3.9% | 19.4% | 40.0% | 0.0% |
 | truefov_horizon | 20-40 m | 843 | 4.43 m | 17.9% | +5.1% | 14.0% | 31.7% | 0.0% |
 | truefov_horizon | 40+ m | 89 | 20.53 m | 44.8% | +35.6% | 5.6% | 13.5% | 0.0% |
-| truefov_selfcal | all | 2810 | 1.38 m | 9.6% | -0.7% | 27.1% | 51.3% | 0.0% |
-| truefov_selfcal | 0-10 m | 786 | 0.41 m | 5.3% | -3.9% | 44.8% | 76.2% | 0.0% |
-| truefov_selfcal | 10-20 m | 1092 | 1.44 m | 10.3% | +0.7% | 25.5% | 48.3% | 0.0% |
-| truefov_selfcal | 20-40 m | 843 | 3.98 m | 15.2% | +5.2% | 15.1% | 34.9% | 0.0% |
-| truefov_selfcal | 40+ m | 89 | 14.50 m | 32.3% | +19.8% | 5.6% | 24.7% | 0.0% |
+| truefov_selfcal | all | 2810 | 1.28 m | 9.3% | -1.5% | 27.1% | 53.2% | 0.0% |
+| truefov_selfcal | 0-10 m | 786 | 0.41 m | 5.3% | -4.0% | 44.0% | 75.3% | 0.0% |
+| truefov_selfcal | 10-20 m | 1092 | 1.33 m | 9.6% | -1.1% | 25.4% | 51.3% | 0.0% |
+| truefov_selfcal | 20-40 m | 843 | 4.03 m | 15.4% | +6.1% | 16.0% | 37.8% | 0.0% |
+| truefov_selfcal | 40+ m | 89 | 14.58 m | 31.7% | +9.6% | 4.5% | 27.0% | 0.0% |

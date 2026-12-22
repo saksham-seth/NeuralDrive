@@ -96,7 +96,9 @@ def _road_edges(seg, camera, rows_min=30):
         row = int(round(camera['horizon_v'] + camera['f'] * camera['height_m'] / z))
         if not 0 <= row < seg.shape[0]:
             continue
-        cols = np.flatnonzero(seg[row] == 0)
+        # The same distance on every column: a tilted horizon makes it a sloping line
+        rows = np.clip(np.round(row + camera['tilt'] * (np.arange(seg.shape[1]) - camera['cx'])), 0, seg.shape[0] - 1)
+        cols = np.flatnonzero(seg[rows.astype(int), np.arange(seg.shape[1])] == 0)
         if len(cols) < rows_min:
             continue
         lo, hi = np.percentile(cols, (5, 95))
@@ -151,7 +153,7 @@ class ClipPacker:
         return {'level': fcw['level'], 'lead': lead, 'objects': objects, 'road': self._road(result),
                 'hood': _num(result['ego_row'], 1),
                 'cam': {'f': _num(cam['f']), 'cx': _num(cam['cx']), 'horizon': _num(cam['horizon_v']),
-                        'height': _num(cam['height_m'], 3), 'known': int(cam['height_known'])}}
+                        'height': _num(cam['height_m'], 3), 'tilt': _num(cam['tilt'], 4), 'known': int(cam['height_known'])}}
 
 
 def clip_info(fps, stride, hfov_deg, hfov_known, source_size):
