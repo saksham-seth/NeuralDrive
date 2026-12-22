@@ -45,6 +45,14 @@ export const bent = z => Math.max(0, z / 27) ** 2;
 const clamp = v => Math.max(0, Math.min(1, v));
 const placed = o => o.z != null && !o.bound;
 /** Large and near enough to be worth a box on the video. */
+/** A lens that bends the picture (models/lens.py): a point of the picture where a pinhole camera would have it, and back. */
+const moved = (cam, u, v, stretch) => {
+  const x = u - cam.cx, y = v - (cam.cy ?? 128), s = stretch((cam.bend ?? 0) * (x * x + y * y) / 65536);
+  return [cam.cx + s * x, (cam.cy ?? 128) + s * y];
+};
+export const flatten = (cam, u, v) => moved(cam, u, v, k => 1 / Math.max(1 + k, .25));
+export const distort = (cam, u, v) => moved(cam, u, v, k => 2 / (1 + Math.sqrt(Math.max(0, 1 - 4 * k))));
+
 export const large = o => o.z != null && o.z < 60 && o.box[2] - o.box[0] > 5;
 const most = values => { const n = new Map(); for (const v of values) n.set(v, (n.get(v) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0][0]; };
 const MEMORY = 1.5;                  // seconds the tracker remembers a vehicle it cannot see
@@ -76,7 +84,10 @@ const bearing = ({ x, z }) => Math.atan2(x, z + 2.2);
 const direction = (p, shape, side) => { const a = bearing(p) + side * seenTurned(shape); return Math.sign(a) * RIGHT * clamp((Math.abs(a) - .52) / .7); };
 /** What to draw a vehicle as: detectors call vans trucks too, and the measured height tells them apart. */
 const shapeOf = (cls, height) => cls === 'truck' && height < 2.3 ? 'van' : cls;
-const tall = (o, f) => (o.box[3] - o.box[1]) * o.z / f;
+const tall = (o, cam) => {
+  const u = (o.box[0] + o.box[2]) / 2;
+  return (flatten(cam, u, o.box[3])[1] - flatten(cam, u, o.box[1])[1]) * o.z / cam.f;
+};
 /** Whether two vehicles would be drawn inside each other. */
 const collide = (a, b) => {
   const reach = ({ turn }) => [Math.abs(Math.cos(turn)) * .8 + Math.abs(Math.sin(turn)) * 2, Math.abs(Math.cos(turn)) * 2 + Math.abs(Math.sin(turn)) * .8];
@@ -163,7 +174,7 @@ export class Clip {
   things(track, id, warned, near, last) {
     const { frames, dt } = this, out = [];
     if (!track.length) return out;
-    const cls = shapeOf(most(track.map(([, o]) => o.cls)), median(track.map(([, o]) => tall(o, this.cam.f))));
+    const cls = shapeOf(most(track.map(([, o]) => o.cls)), median(track.map(([, o]) => tall(o, this.cam))));
     const join = (a, b, u) => ({ x: mix(a.x, b.x, u), z: mix(a.z, b.z, u) });
     for (const stay of stays(track, Math.round(MEMORY / dt))) {
       // Averaged as seen in the picture (1 / distance), where a far vehicle's error is as small as a near one's,
@@ -213,7 +224,7 @@ export class Clip {
       const p = live.get(o.id) ?? live.set(o.id, { id: o.id, x: o.x, z: o.z, alpha: 0, seen: 0 }).get(o.id);
       Object.assign(p, { cls: o.cls, x: mix(p.x, o.x, .5), z: mix(p.z, o.z, .5), missed: 0, seen: p.seen + 1 });
       p.shape = mix(p.shape ?? outline(o), outline(o) ?? p.shape, .15) ?? null;
-      p.height = mix(p.height ?? tall(o, cam.f), tall(o, cam.f), .15);
+      p.height = mix(p.height ?? tall(o, cam), tall(o, cam), .15);
       const [right, left] = [1, -1].map(side => direction(p, p.shape ?? 1, side));
       const turn = (Math.abs(p.turn ?? 0) > .5 ? p.turn > 0 : Math.abs(right) <= Math.abs(left)) ? right : left;    // no flipping round
       p.turn = mix(p.turn ?? turn, turn, .15);

@@ -18,6 +18,10 @@ from inference.video import process_video, write_video
 from visualization.web import ClipPacker, clip_info, source_size, write_clip_video
 
 CLIPS = {'vid1': 2.0, 'vid2': 6.0, 'vid3': 9.0}       # name -> time of the thumbnail, s
+# Horizontal field of view, where it is known. vid1 is a motorway in the UK, where the lane
+# markings repeat every 9 m: they put it at 58-61 degrees. The others run on the 90 degree guess.
+# vid2's markings (US, 40 ft) agree with its distances to within 5%; vid3 has none.
+VIEW = {'vid1': 60.0}
 OUT = 'demo/precomputed'
 
 
@@ -36,6 +40,7 @@ def main():
         if os.path.exists(base + '.mp4') and not args.force:
             print(f'{base}.mp4 exists, skipped (use --force)')
             continue
+        engine.set_hfov(VIEW.get(name))
         results, fps, stride = process_video(clip, engine)
         if args.dashboard:
             write_video(clip, results, stride, base + '.mp4')

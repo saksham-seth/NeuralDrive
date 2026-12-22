@@ -1,5 +1,5 @@
 // Everything drawn over the footage: the map layers, the lane, the boxes and their distances.
-import { COLOR, FONT, fit, large, metres } from './clip.js';
+import { COLOR, FONT, distort, fit, flatten, large, metres } from './clip.js';
 
 // Where each map sits in the strip under the scene (visualization/web.py)
 const MAP = { classes: 0, depth: 512, uncertainty: 1024 };
@@ -46,21 +46,23 @@ export class Scene {
   /**
    * The strip of road the warning watches, 45 m of it, or up to the wheels of the vehicle it warns about.
    * On a flat road x metres to the side at image row v is x (v - horizon) / height pixels. A camera that is not level
-   * sees all of it sloping by `tilt` rows per column.
+   * sees all of it sloping by `tilt` rows per column, and a lens that bends the picture bends the strip with it.
    */
   lane(ctx, { lead, level, objects }, cam, bottom, half, s) {
     const target = level !== 'clear' && objects.find(o => o.id === lead?.id), tilt = cam.tilt ?? 0;
-    const top = target ? target.box[3] - tilt * ((target.box[0] + target.box[2]) / 2 - cam.cx) : cam.horizon + cam.f * cam.height / 45;
-    if (top >= bottom - 2) return;
-    const at = (side, v) => { const x = side * half * (v - cam.horizon) / cam.height; return [(cam.cx + x) * s, (v + tilt * x) * s]; };
-    const g = ctx.createLinearGradient(0, bottom * s, 0, top * s), c = COLOR[level];
+    const [u, v0] = target ? flatten(cam, (target.box[0] + target.box[2]) / 2, target.box[3]) : [cam.cx, cam.horizon + cam.f * cam.height / 45];
+    const top = v0 - tilt * (u - cam.cx), low = flatten(cam, cam.cx, bottom)[1];
+    if (top >= low - 2) return;
+    const at = (side, v) => { const x = side * half * (v - cam.horizon) / cam.height; return distort(cam, cam.cx + x, v + tilt * x).map(p => p * s); };
+    const line = side => Array.from({ length: 13 }, (_, i) => at(side, low + (top - low) * i / 12)), left = line(-1), right = line(1);
+    const g = ctx.createLinearGradient(0, bottom * s, 0, at(0, top)[1]), c = COLOR[level];
     g.addColorStop(0, c + 'a0'); g.addColorStop(1, c + (target ? '80' : '00'));
     ctx.beginPath();
-    for (const [side, v] of [[-1, bottom], [-1, top], [1, top], [1, bottom]]) ctx.lineTo(...at(side, v));
+    for (const p of [...left, ...right.reverse()]) ctx.lineTo(...p);
     ctx.closePath(); ctx.fillStyle = g; ctx.fill();
     if (!target) return;
     ctx.lineWidth = 2; ctx.strokeStyle = '#ffffffd0';
-    for (const side of [-1, 1]) { ctx.beginPath(); ctx.moveTo(...at(side, bottom)); ctx.lineTo(...at(side, top)); ctx.stroke(); }
+    for (const side of [left, right]) { ctx.beginPath(); for (const p of side) ctx.lineTo(...p); ctx.stroke(); }
   }
 
   /** A thin box on every vehicle followed; the distance only on the one ahead. */

@@ -17,6 +17,7 @@ results/**/*_first*.md
 # Datasets (downloaded separately; licences forbid redistribution)
 data/cityscapes/
 data/kitti/
+data/nexar/
 debug_outputs/
 # Training previews written by training/trainer.py
 training_viz/

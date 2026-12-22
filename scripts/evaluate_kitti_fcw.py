@@ -110,7 +110,8 @@ def to_markdown(res):
          f"Generated {res['generated']} by `scripts/evaluate_kitti_fcw.py`. {res['n_sequences']} training "
          f"sequences, {n} images at 10 Hz ({n * FRAME_DT_S / 60:.1f} min). Boxes from D-FINE, occluders from "
          "SegFormer, horizon and camera height estimated online; the labels are used only for scoring. "
-         "Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`.", "",
+         "Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`. In brackets: events and hits "
+         "if objects that only cross the lane count as events too.", "",
          "## Warning", "",
          "| Boxes | Field of view | Events | Hit | Median delay | Warnings shown | True | At true caution | False | "
          "False / hour |", "|---|---|---|---|---|---|---|---|---|---|"]
@@ -118,8 +119,8 @@ def to_markdown(res):
     rows += [(k, m, w) for k, m, w in res['labelled']]
     for src, mode, w in rows:
         delay = '-' if w['median_delay_s'] is None else f"{w['median_delay_s']:+.1f} s"
-        L.append(f"| {src} | {'given' if mode == 'truefov' else 'unknown'} | {w['gt_episodes']} | {w['hits']} "
-                 f"({_pct(w['hit_rate'])}) | {delay} | {w['pred_episodes']} | {w['pred_true']} | "
+        L.append(f"| {src} | {'given' if mode == 'truefov' else 'unknown'} | {w['gt_episodes']} "
+                 f"({w['lane_episodes']}) | {w['hits']} ({w['lane_hits']}) | {delay} | {w['pred_episodes']} | {w['pred_true']} | "
                  f"{w['pred_at_gt_caution']} | {w['pred_false']} | {w['false_per_hour']:.1f} |")
     for m in res['runs']:
         r = res['runs'][m]
@@ -137,6 +138,12 @@ def to_markdown(res):
         L += [f"| {f['seq']} | {f['start']}-{f['end']} | {f['type']}, {f['z_gt']:.0f} m ahead, "
               f"{abs(f['x_gt']):.1f} m {'left' if f['x_gt'] < 0 else 'right'} of centre | {f['ttc_gt']:.1f} s |"
               for f in r['missed']]
+        L += ["", f"No warning because the object only crosses the lane ({len(r['crossings'])}):", "",
+              "| Drive | Frames | Object | Lowest true TTC | Where the labels have it then |", "|---|---|---|---|---|"]
+        L += [f"| {f['seq']} | {f['start']}-{f['end']} | {f['type']}, {f['z_gt']:.0f} m ahead, "
+              f"{abs(f['x_gt']):.1f} m {'left' if f['x_gt'] < 0 else 'right'} of centre | {f['ttc_gt']:.1f} s | "
+              f"{abs(f['x_then']):.1f} m {'left' if f['x_then'] < 0 else 'right'}, {f['then_s']:.1f} s later |"
+              for f in r['crossings']]
     L += ["", "## Time to collision", "",
           "Closing objects, by true TTC. Available = share of labelled object-frames with an estimate (a missed "
           f"detection counts as none); matched at IoU {MATCH_IOU:g}. Error = median |TTC - true| / true, bias = "
@@ -192,16 +199,17 @@ def main():
            'runs': {}, 'labelled': labelled_box_rows(args.out) if args.sequences is None else []}
     pool = ProcessPoolExecutor(min(4, os.cpu_count() or 1))
     for mode in MODES:
-        recs, agrees, false, missed, n = [], [], [], [], 0
-        for frames, (r, a, f, m) in pool.map(score, seqs, [mode] * len(seqs), [args.root] * len(seqs),
+        recs, agrees, false, missed, crossings, n = [], [], [], [], [], 0
+        for frames, (r, a, f, m, c) in pool.map(score, seqs, [mode] * len(seqs), [args.root] * len(seqs),
                                              [cache] * len(seqs)):
             recs += r
             agrees.append({'agreed': a})
             false += f
             missed += m
+            crossings += c
             n += frames
         res['runs'][mode] = {**summarise(recs, agrees), 'distance': distance_summary(recs),
-                             'false': false, 'missed': missed}
+                             'false': false, 'missed': missed, 'crossings': crossings}
         res['n_frames'] = n
         print(f"  {mode}: {len(recs)} labelled object-frames", flush=True)
     os.makedirs(args.out, exist_ok=True)

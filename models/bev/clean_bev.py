@@ -61,7 +61,8 @@ def _estimate_road_corridor(seg_map, camera=None):
         lp = int(cols[max(0, int(len(cols) * 0.05))])
         rp = int(cols[min(len(cols)-1, int(len(cols) * 0.95))])
 
-        z_l, z_r = (camera.range_from_row(camera.level_row(img_row, u)) for u in (lp, rp))
+        (lp, vl), (rp, vr) = (camera.lens.flatten(u, img_row) for u in (lp, rp))
+        z_l, z_r = (camera.range_from_row(camera.level_row(v, u)) for u, v in ((lp, vl), (rp, vr)))
         wx_l = camera.lateral(lp, z_l)
         wx_r = camera.lateral(rp, z_r)
 

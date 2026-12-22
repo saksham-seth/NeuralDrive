@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 
 from demo.files import forget_old, uploaded_path
+from models.lens import Lens
 from visualization.web import CLASS_GROUPS, ROAD_Z, SCENE_H, SCENE_W, ClipPacker, atlas_frame
 
-CAM = {'f': 256.0, 'cx': 256.0, 'horizon_v': 100.0, 'height_m': 1.4, 'tilt': 0.0, 'height_known': True}
+CAM = {'f': 256.0, 'cx': 256.0, 'cy': 128.0, 'bend': 0.0, 'horizon_v': 100.0, 'height_m': 1.4, 'tilt': 0.0, 'height_known': True}
 
 
 def _result(level='clear', road=(100, 400), detections=()):
@@ -58,6 +59,17 @@ def test_road_edges_are_in_metres():
     # 100 px either side of the axis is 100 z / f metres; the edges are the 5th and 95th percentile
     assert road[20][0] == pytest.approx(-0.9 * 100 * 20 / 256, abs=0.1)
     assert road[20][1] == pytest.approx(0.9 * 100 * 20 / 256, abs=0.1)
+
+
+def test_road_edges_are_the_same_through_a_lens_that_bends_the_picture():
+    straight = _result()
+    lens = Lens(256.0, 128.0, 256.0, -0.3)
+    v, u = np.mgrid[0:256, 0:512].astype(float)
+    x, y = lens.flatten(u, v)                             # what the bent picture shows at each pixel
+    seg = np.where((x >= 100) & (x <= 400) & (y >= 101), 0, 8)
+    bent = {**straight, 'seg': seg, 'camera': {**CAM, 'bend': -0.3}}
+    for a, b in zip(ClipPacker().pack(straight)['road'], ClipPacker().pack(bent)['road']):
+        assert a[0] == b[0] and a[1:] == pytest.approx(b[1:], abs=0.02 * a[0])
 
 
 def test_road_edge_out_of_view_is_taken_from_further_out():

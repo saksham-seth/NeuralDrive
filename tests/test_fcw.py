@@ -9,7 +9,7 @@ import pytest
 
 from evaluation import conformal
 from inference.fcw import (CAUTION_TTC_S, HOLD_S, WARNING_TTC_S, ForwardCollisionWarning, agreed_ttc,
-                           cut_by_side, in_path, level_for_ttc, scale_ttc, threat, warning_episodes)
+                           cut_by_side, in_path, level_for_ttc, only_crosses, scale_ttc, threat, warning_episodes)
 from models.intervals import load, range_interval
 from visualization.camera import fcw_badge_text
 
@@ -70,6 +70,24 @@ def test_threat_is_shortest_ttc_in_path_not_nearest_anywhere():
     assert threat(dets)['track_id'] == 3
     assert threat(dets[:2])['track_id'] == 2
     assert threat([dets[0]]) is None
+
+
+def test_no_warning_for_a_car_that_only_crosses():
+    """A car crossing 8 m ahead at 9 m/s is in the lane now and 18 m to the side
+    by the time it could be reached. The same car without sideways speed, or
+    with one that is not certain, does warn."""
+    def car(vx, sigma_vx, tid=1, z=8.0, ttc=2.0):
+        return dict(_obj(0.0, z, ttc=ttc, tid=tid), lateral_velocity=vx, lateral_cov=(0.01, 0.0, sigma_vx ** 2))
+    crossing = car(9.0, 0.5)
+    assert in_path(crossing) and only_crosses(crossing, 2.0)
+    out = ForwardCollisionWarning().update([crossing], 0.0)
+    assert (out['level'], out['ttc_s'], out['track_id']) == ('clear', None, 1)     # still the object ahead
+    # 1.2 m/s to the side: its centre leaves the lane in time, its tail does not
+    for stays in (car(0.0, 0.5), car(-1.2, 0.1), car(9.0, 6.0)):
+        assert ForwardCollisionWarning().update([stays], 0.0)['level'] == 'warning'
+    # A slower danger behind the crossing car is not hidden by it
+    out = ForwardCollisionWarning().update([crossing, car(0.0, 0.5, tid=2, z=20.0, ttc=2.4)], 0.0)
+    assert (out['level'], out['track_id']) == ('warning', 2)
 
 
 def test_warning_escalates_at_once_and_is_held():

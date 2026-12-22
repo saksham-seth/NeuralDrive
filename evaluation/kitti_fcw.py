@@ -22,9 +22,9 @@ import numpy as np
 
 from data.class_info import DET_CLASS_NAMES
 from evaluation.kitti_tracking import (FRAME_DT_S, IN_PATH_HALF_WIDTH_M, TRACKING_TO_PIPELINE, VULNERABLE,
-                                       gt_motion, model_box, parse_tracking_labels, scored_box, ttc_if_in_path,
-                                       warning_agreement)
-from inference.fcw import agreed_ttc, level_for_ttc
+                                       gt_motion, level_of, model_box, parse_tracking_labels, scored_box,
+                                       ttc_if_in_lane, ttc_if_in_path, warning_agreement)
+from inference.fcw import agreed_ttc
 from inference.pipeline import WarningPipeline
 from models.detector import CLASS_GROUP
 from models.geometry import MODEL_H, MODEL_W, compute_crop
@@ -33,37 +33,48 @@ from models.prediction.tracker import greedy_match, iou_matrix
 MATCH_IOU = 0.5
 
 
-def perceive_sequence(engine, image_dir, out_path):
-    """Run the detector and the segmentation on every image of a sequence and
-    save what the warning needs: boxes, classes, scores, label maps."""
+def perceive_frames(engine, frames, out_path, **extra):
+    """Run the detector and the segmentation on a video's frames (RGB) and save
+    what the warning needs: boxes, classes, scores, label maps. extra arrays are
+    saved with them. Returns the number of frames."""
     from inference.engine import to_model_frame
 
-    frames, boxes, classes, scores, segs, size = [], [], [], [], [], None
+    frame, boxes, classes, scores, segs, size = [], [], [], [], [], None
+    for i, rgb in enumerate(frames):
+        size = size or rgb.shape[:2]
+        dets, seg = engine.perceive(rgb, to_model_frame(rgb), labels_only=True)
+        segs.append(seg)
+        for d in dets:
+            frame.append(i)
+            boxes.append(d['box'])
+            classes.append(d['class_id'])
+            scores.append(d['confidence'])
+    if not segs:
+        raise ValueError(f'no frames for {out_path}')
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    tmp = out_path + '.tmp.npz'
+    np.savez_compressed(tmp, size=np.array(size), frame=np.array(frame, int), seg=np.stack(segs),
+                        box=np.array(boxes, float).reshape(-1, 4), cls=np.array(classes, int),
+                        score=np.array(scores, float), **extra)
+    os.replace(tmp, out_path)            # a file under its final name is complete
+    return len(segs)
+
+
+def perceive_sequence(engine, image_dir, out_path):
+    """perceive_frames on every image of a KITTI sequence."""
     paths = sorted(glob.glob(os.path.join(image_dir, '*.png')))
     if not paths:
         raise FileNotFoundError(f'no images in {image_dir}')
     if [int(os.path.basename(p)[:-4]) for p in paths] != list(range(len(paths))):
         raise ValueError(f'{image_dir}: frames missing')
-    for i, p in enumerate(paths):
-        bgr = cv2.imread(p)
-        if bgr is None:
-            raise ValueError(f'unreadable image {p}')
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        size = size or rgb.shape[:2]
-        dets, probs = engine.perceive(rgb, to_model_frame(rgb))
-        segs.append(probs.argmax(dim=0).numpy().astype(np.uint8))
-        for d in dets:
-            frames.append(i)
-            boxes.append(d['box'])
-            classes.append(d['class_id'])
-            scores.append(d['confidence'])
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    tmp = out_path + '.tmp.npz'
-    np.savez_compressed(tmp, size=np.array(size), frame=np.array(frames, int), seg=np.stack(segs),
-                        box=np.array(boxes, float).reshape(-1, 4), cls=np.array(classes, int),
-                        score=np.array(scores, float))
-    os.replace(tmp, out_path)            # a file under its final name is complete
-    return len(paths)
+
+    def images():
+        for p in paths:
+            bgr = cv2.imread(p)
+            if bgr is None:
+                raise ValueError(f'unreadable image {p}')
+            yield cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    return perceive_frames(engine, images(), out_path)
 
 
 def hfov_from_calib(P2, width) -> float:
@@ -71,7 +82,7 @@ def hfov_from_calib(P2, width) -> float:
     return math.degrees(2 * math.atan(width / (2 * P2[0, 0])))
 
 
-def replay(path, hfov_deg, tracker=None):
+def replay(path, hfov_deg, tracker=None, frame_dt=FRAME_DT_S):
     """The warning pipeline on saved detections, as DriveEngine runs it, or with
     another tracker (scripts/evaluate_kitti_tracking.py).
     Returns ([(tracked objects, warning dict)] per frame, (H, W))."""
@@ -79,7 +90,7 @@ def replay(path, hfov_deg, tracker=None):
         size, frame, seg, box, cls, score = (z[k] for k in ('size', 'frame', 'seg', 'box', 'cls', 'score'))
     pipe = WarningPipeline(hfov_deg=hfov_deg)
     pipe.tracker = tracker or pipe.tracker
-    pipe.reset(frame_dt=FRAME_DT_S)
+    pipe.reset(frame_dt=frame_dt)
     H, W = int(size[0]), int(size[1])
     out = []
     for f in range(len(seg)):
@@ -108,8 +119,10 @@ def match_to_labels(tracked, labelled):
 def score_sequence(root, seq, frames, size):
     """
     frames, size: from replay(). Returns (records, warning agreement, false
-    warnings, missed events), the first two in the form kitti_tracking.summarise
-    takes. A labelled object the pipeline does not show has no estimate.
+    warnings, missed events, crossings), the first two in the form
+    kitti_tracking.summarise takes. A labelled object the pipeline does not show
+    has no estimate. crossings = objects in the lane and close in time without a
+    warning that only cross it, with where the labels put them at that time.
     """
     label_path = os.path.join(root, 'training', 'label_02', seq + '.txt')
     labels = parse_tracking_labels(label_path)
@@ -123,11 +136,12 @@ def score_sequence(root, seq, frames, size):
             if lab.frame < n:
                 dst[lab.frame].append(lab)
 
-    records, gt_levels = [], []
+    records, gt_levels, lane_levels = [], [], []
     for f, (tracked, _) in enumerate(frames):
         scored = [(lab, box) for lab in by_frame[f] if (box := scored_box(lab.obj, crop)) is not None]
-        ttcs = [t for lab, _ in scored if (t := ttc_if_in_path(motion[f, lab.track_id])) is not None]
-        gt_levels.append(level_for_ttc(min(ttcs) if ttcs else None))
+        now = [motion[f, lab.track_id] for lab, _ in scored]
+        gt_levels.append(level_of(map(ttc_if_in_path, now)))
+        lane_levels.append(level_of(map(ttc_if_in_lane, now)))
         hit = match_to_labels(tracked, [(lab.obj.type, box) for lab, box in scored])
         for i, (lab, _) in enumerate(scored):
             g, d = motion[f, lab.track_id], hit.get(i)
@@ -146,22 +160,29 @@ def score_sequence(root, seq, frames, size):
     levels = [fcw['level'] for _, fcw in frames]
     agree = warning_agreement(gt_levels, levels)
     agree['raw_confusion'] = warning_agreement(gt_levels, [fcw['raw_level'] for _, fcw in frames])['confusion']
+    lane = agree['lane_episodes'] = warning_agreement(lane_levels, levels)['gt_episodes']
     false = [explain(seq, e, frames, all_by_frame, motion, crop)
              for e in agree['pred_episodes'] if e['kind'] == 'false']
     missed = [{'seq': seq, 'start': e['start'], 'end': e['end'],
                **closest_in_path(e, by_frame, motion, crop)} for e in agree['gt_episodes'] if not e['hit']]
-    return records, agree, false, missed
+    crossings = [{'seq': seq, 'start': e['start'], 'end': e['end'],
+                  **closest_in_path(e, by_frame, motion, crop, ttc_if_in_lane)} for e in lane
+                 if not e['hit'] and 'warning' not in gt_levels[e['start']:e['end'] + 1]]
+    return records, agree, false, missed, crossings
 
 
-def closest_in_path(episode, by_frame, motion, crop):
-    """The labelled object behind a missed ground-truth event."""
-    best = min(((ttc_if_in_path(motion[f, lab.track_id]), f, lab)
+def closest_in_path(episode, by_frame, motion, crop, ttc_of=ttc_if_in_path):
+    """The labelled object behind a missed ground-truth event, and its sideways
+    position x_then when it would have been hit (or when last labelled before)."""
+    best = min(((ttc_of(motion[f, lab.track_id]), f, lab)
                 for f in range(episode['start'], episode['end'] + 1) for lab in by_frame[f]
-                if scored_box(lab.obj, crop) is not None and ttc_if_in_path(motion[f, lab.track_id]) is not None),
+                if scored_box(lab.obj, crop) is not None and ttc_of(motion[f, lab.track_id]) is not None),
                key=lambda t: t[0])
     ttc, f, lab = best
     g = motion[f, lab.track_id]
-    return {'type': lab.obj.type, 'gt_id': lab.track_id, 'ttc_gt': ttc, 'z_gt': g['z_near'], 'x_gt': g['x'],
+    then = max(k for k, tid in motion if tid == lab.track_id and k <= f + round(ttc / FRAME_DT_S))
+    return {'x_then': motion[then, lab.track_id]['x'], 'then_s': (then - f) * FRAME_DT_S,
+            'type': lab.obj.type, 'gt_id': lab.track_id, 'ttc_gt': ttc, 'z_gt': g['z_near'], 'x_gt': g['x'],
             'vz_gt': g['vz'], 'occluded': lab.obj.occluded}
 
 

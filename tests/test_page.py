@@ -123,3 +123,14 @@ def test_a_car_crossing_close_in_front_is_the_one_ahead(tmp_path):
     far, near = {i: (0.0, 30.0) for i in range(N)}, {i: (-9 + 0.6 * (i - 15), 8.0) for i in range(15, 45)}
     out = settle(tmp_path, {1: far, 2: near}, leads={i: 2 if 28 <= i < 32 else 1 for i in range(N)})
     assert [i for i, k in enumerate(out['ahead']) if k == 2] == [28, 29, 30, 31] and set(out['ahead']) == {1, 2}
+
+
+def test_the_page_bends_the_picture_as_the_pipeline_does(tmp_path):
+    from models.lens import Lens
+    (tmp_path / 'clip.mjs').write_text(CLIP_JS.read_text())
+    (tmp_path / 'run.mjs').write_text("import { distort, flatten } from './clip.mjs';\nconst cam = { cx: 250, cy: 120, bend: -0.3 };\n"
+                                      "console.log(JSON.stringify([flatten(cam, 40, 200), distort(cam, 40, 200), flatten({ cx: 250 }, 40, 200)]));")
+    flat, bent, plain = json.loads(subprocess.run(['node', 'run.mjs'], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
+    lens = Lens(250, 120, 256, -0.3)
+    assert flat == pytest.approx(lens.flatten(40, 200)) and bent == pytest.approx(lens.distort(40, 200))
+    assert plain == [40, 200]

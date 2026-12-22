@@ -26,7 +26,7 @@ EVAL = '#2c7a4b'
 
 # title, detail lines, measured-on lines
 MAIN = [
-    ('Dashcam video, any resolution', ['cropped to 2:1'], []),
+    ('Dashcam video, any resolution', ['cropped to 2:1; the lens is measured from straight edges'], []),
     ('Detector: D-FINE-M', ['COCO-trained, used zero-shot; the ego hood\'s box is dropped'],
      ['Cityscapes val: 31.4 AP, 47.9 AP50']),
     ('Metric range from the box bottom', ['flat road: Z = f h / (y2 - v_h); horizon, camera',
@@ -42,10 +42,10 @@ MAIN = [
                                            'the later of the two, only when both agree'],
      ['KITTI tracking, detector boxes: 10 / 16 / 19% median',
       'error at true TTC 0-2 / 2-4 / 4-8 s']),
-    ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
+    ('Forward-collision warning', ['an object in the lane, unless it only crosses it: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking, detector boxes: 23 of 26 events, 13 false',
-      'in 13.3 min (6 false with labelled boxes)']),
+     ['KITTI tracking, detector boxes: 11 of 12 events, 14 false',
+      'in 13.3 min (9 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines
 SIDE = [

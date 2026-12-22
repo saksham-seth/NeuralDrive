@@ -14,8 +14,11 @@ Ground truth, per object and frame:
   vz     : forward velocity, the slope of a least-squares line through the box
            centre's z over +-VZ_HALF_WINDOW frames (the corner can switch as
            the object turns; the centre moves smoothly);
+  vx     : sideways velocity, fitted in the same way;
   ttc    : z_near / closing speed, inf when closing at MIN_CLOSING_MPS or
            less (the pipeline's own threshold), None when vz is unknown.
+A ground-truth warning is the pipeline's rule applied to these: an object in the
+ego lane, close in time, that will not have passed sideways by then.
 This is constant-velocity TTC, the quantity the pipeline estimates. KITTI has
 no near-collisions; its short TTCs come from braking traffic, oncoming lanes
 and turns, where constant velocity does not hold for long.
@@ -36,7 +39,7 @@ import numpy as np
 from evaluation.kitti import (VEHICLE_TYPES, KittiObject, calib_group_key, camera_from_calib,
                               camera_from_road_plane, fit_road_plane, inside_crop, nearest_range,
                               parse_calib_file, to_model_box)
-from inference.fcw import (CAUTION_TTC_S, IN_PATH_HALF_WIDTH_M, MIN_CLOSING_MPS, ForwardCollisionWarning,
+from inference.fcw import (CAUTION_TTC_S, CLEAR_OF_US_M, IN_PATH_HALF_WIDTH_M, MIN_CLOSING_MPS, ForwardCollisionWarning,
                            agreed_ttc, annotate_ttc, level_for_ttc)
 from models.geometry import (MAX_RANGE_M, MODEL_H, MODEL_W, CameraModel, CropGeometry, HorizonEstimator,
                              box_edge_sigma_px, compute_crop, contact_visible)
@@ -88,7 +91,7 @@ def all_boxes(path):
 
 
 def gt_motion(labels, dt=FRAME_DT_S, half_window=VZ_HALF_WINDOW, min_points=VZ_MIN_POINTS) -> dict:
-    """(frame, track_id) -> {z_near, x, vz, ttc} for every label; see the module doc."""
+    """(frame, track_id) -> {z_near, x, vx, vz, ttc} for every label; see the module doc."""
     tracks = {}
     for lab in labels:
         tracks.setdefault(lab.track_id, []).append(lab)
@@ -96,15 +99,15 @@ def gt_motion(labels, dt=FRAME_DT_S, half_window=VZ_HALF_WINDOW, min_points=VZ_M
     for tid, labs in tracks.items():
         labs.sort(key=lambda l: l.frame)
         fr = np.array([l.frame for l in labs], dtype=float)
-        zc = np.array([l.obj.location[2] for l in labs])
+        xc, zc = (np.array([l.obj.location[i] for l in labs]) for i in (0, 2))
         for k, lab in enumerate(labs):
             w = np.abs(fr - fr[k]) <= half_window
-            vz = None
+            vx = vz = None
             if w.sum() >= min_points and np.ptp(fr[w]) >= min_points - 1:
-                vz = float(np.polyfit(fr[w] * dt, zc[w], 1)[0])
+                vx, vz = (float(v) for v in np.polyfit(fr[w] * dt, np.stack([xc[w], zc[w]], 1), 1)[0])
             z = nearest_range(lab.obj)
             ttc = None if vz is None else (z / -vz if -vz > MIN_CLOSING_MPS else math.inf)
-            out[lab.frame, tid] = {'z_near': z, 'x': lab.obj.location[0], 'vz': vz, 'ttc': ttc}
+            out[lab.frame, tid] = {'z_near': z, 'x': lab.obj.location[0], 'vx': vx, 'vz': vz, 'ttc': ttc}
     return out
 
 
@@ -126,10 +129,21 @@ def scored_box(obj: KittiObject, crop: CropGeometry):
     return model_box(obj.box, crop)
 
 
-def ttc_if_in_path(g):
+def ttc_if_in_lane(g):
     """Ground-truth TTC of an object in the ego lane and in range, else None."""
     in_lane = abs(g['x']) < IN_PATH_HALF_WIDTH_M and 0.0 < g['z_near'] < MAX_RANGE_M
     return g['ttc'] if in_lane else None
+
+
+def ttc_if_in_path(g):
+    """The same, but None if the object only crosses the lane (inference.fcw.only_crosses)."""
+    ttc = ttc_if_in_lane(g)
+    return None if ttc is None or (math.isfinite(ttc) and abs(g['x'] + ttc * g['vx']) > CLEAR_OF_US_M) else ttc
+
+
+def level_of(ttcs):
+    """The level for the shortest of these TTCs (None = does not count)."""
+    return level_for_ttc(min((t for t in ttcs if t is not None), default=None))
 
 
 def sequence_image_sizes(root, seqs, default=DEFAULT_IMAGE_SIZE) -> dict:
@@ -273,10 +287,10 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
     tr = Tracker(new_track_thresh=0.5)
     tr.reset(frame_dt=FRAME_DT_S)
     fcws = {r: ForwardCollisionWarning(ttc_fn=RULES[r]) for r in rules}
-    records, gt_levels = [], []
+    records, gt_levels, lane_levels = [], [], []
     pred_levels, raw_levels = {r: [] for r in rules}, {r: [] for r in rules}
     for f in range(n_frames):
-        dets, gt_ttc_in_path = [], []
+        dets, gt_ttcs, lane_ttcs = [], [], []
         for lab in by_frame.get(f, []):
             o = lab.obj
             box = scored_box(o, crop)
@@ -290,9 +304,8 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
             cls = TRACKING_TO_PIPELINE[o.type]
             dets.append({'box': box, 'class_name': cls, 'class_id': PIPELINE_CLASS_ID[cls],
                          'confidence': 1.0, 'gt_id': lab.track_id, 'gt_frame': f, 'gt_type': o.type})
-            t = ttc_if_in_path(motion[f, lab.track_id])
-            if t is not None:
-                gt_ttc_in_path.append(t)
+            gt_ttcs.append(ttc_if_in_path(motion[f, lab.track_id]))
+            lane_ttcs.append(ttc_if_in_lane(motion[f, lab.track_id]))
         if hor is not None:                      # as the engine: every confident box votes
             h_old, v_old, t_old = cam.height_m, cam.horizon_v, cam.tilt
             hor.calibrate(cam, dets)
@@ -309,7 +322,8 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
             out = fcw.update(tracked, t_s=f * FRAME_DT_S)
             pred_levels[r].append(out['level'])
             raw_levels[r].append(out['raw_level'])
-        gt_levels.append(level_for_ttc(min(gt_ttc_in_path) if gt_ttc_in_path else None))
+        gt_levels.append(level_of(gt_ttcs))
+        lane_levels.append(level_of(lane_ttcs))
         for d in tracked:
             if d.get('gt_frame') != f:
                 continue
@@ -328,6 +342,7 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
     for r in rules:
         agree[r] = warning_agreement(gt_levels, pred_levels[r])
         agree[r]['raw_confusion'] = warning_agreement(gt_levels, raw_levels[r])['confusion']
+        agree[r]['lane_episodes'] = warning_agreement(lane_levels, pred_levels[r])['gt_episodes']
     return records, agree, note
 
 
@@ -346,6 +361,8 @@ def warning_summary(agreements):
         'frames': frames, 'hours': hours,
         'gt_episodes': len(gt_eps), 'hits': sum(e['hit'] for e in gt_eps),
         'hit_rate': sum(e['hit'] for e in gt_eps) / len(gt_eps) if gt_eps else None,
+        'lane_episodes': sum(len(a['lane_episodes']) for a in agreements),      # cars that only cross count too
+        'lane_hits': sum(e['hit'] for a in agreements for e in a['lane_episodes']),
         'median_delay_s': float(np.median(delays)) if delays else None,
         'pred_episodes': len(pr_eps),
         'pred_true': sum(e['kind'] == 'true' for e in pr_eps),

@@ -63,8 +63,12 @@ def test_iter_video_reports_progress_and_returns_what_process_video_does(tmp_pat
     w.release()
 
     class Engine:
-        def reset(self, frame_dt):
-            self.dt, self.n = frame_dt, 0
+        def measure_bend(self, frames):
+            self.looked_at = len(frames)
+            return -0.1
+
+        def reset(self, frame_dt, bend):
+            self.dt, self.bend, self.n = frame_dt, bend, 0
 
         def process_frame(self, rgb):
             self.n += 1
@@ -80,6 +84,7 @@ def test_iter_video_reports_progress_and_returns_what_process_video_does(tmp_pat
             break
     assert seen == [(i, 5) for i in range(1, 6)]                  # 20 fps: every 2nd frame
     assert out == ([1, 2, 3, 4, 5], 20.0, 2) and engine.dt == pytest.approx(0.1)
+    assert engine.looked_at == 8 and engine.bend == -0.1
     calls = []
     assert process_video(path, engine, progress_callback=lambda *a: calls.append(a)) == out
     assert calls == seen

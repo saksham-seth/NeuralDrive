@@ -97,7 +97,8 @@ def to_markdown(res):
         L.append("")
     L += ["## Collision warning vs the same rule on ground truth", "",
           "Ground-truth warning episode = consecutive frames with an in-path object (|x| < 1.8 m) at "
-          "ground-truth TTC <= 2.5 s. Hit = the pipeline shows 'warning' within the episode +- 0.5 s; "
+          "ground-truth TTC <= 2.5 s that does not only cross the lane (at its present sideways speed its centre "
+          "is still within 3.2 m by then). In brackets: the same with crossing objects counted too. Hit = the pipeline shows 'warning' within the episode +- 0.5 s; "
           "delay = first pipeline warning - episode start. A pipeline warning episode is false if ground "
           "truth stays 'clear' over it +- 0.5 s ('at GT caution' if it reaches caution only).", "",
           "Rule `agreed` is the shipped one; `range_rate_only` and `box_expansion_only` drive the same "
@@ -108,7 +109,7 @@ def to_markdown(res):
     for run, r in res['runs'].items():
         for rule, w in r['warning'].items():
             delay = '-' if w['median_delay_s'] is None else f"{w['median_delay_s']:+.1f} s"
-            L.append(f"| {run} | {rule} | {w['gt_episodes']} | {w['hits']} ({_pct(w['hit_rate'])}) | "
+            L.append(f"| {run} | {rule} | {w['gt_episodes']} ({w['lane_episodes']}) | {w['hits']} ({w['lane_hits']}) | "
                      f"{delay} | "
                      f"{w['pred_episodes']} | {w['pred_true']} | {w['pred_at_gt_caution']} | {w['pred_false']} | "
                      f"{w['false_per_hour']:.1f} |")

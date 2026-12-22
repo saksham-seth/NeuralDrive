@@ -32,7 +32,9 @@ Horizon self-calibration (Hoiem, Efros & Hebert, CVPR 2006 style):
     visible, which inflates width-based votes and biases the horizon upward.
 
 All coordinates here are in the *model frame* (the 256x512 crop the networks
-see), not the original video frame.
+see), not the original video frame. With a lens that bends the picture, boxes are
+first moved to where a pinhole camera would have seen them (models/lens.py,
+flat_of).
 """
 
 from __future__ import annotations
@@ -42,6 +44,8 @@ from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
+
+from models.lens import Lens, focal_length
 
 MODEL_H = 256
 MODEL_W = 512
@@ -251,6 +255,11 @@ def compute_crop(src_h: int, src_w: int,
     return CropGeometry(src_h, src_w, x0, y0, cw, ch, scale=out_w / cw)
 
 
+def flat_of(det):
+    """A detection's box as a pinhole camera would have seen it (flat_box is set if the lens bends the picture)."""
+    return det.get('flat_box') or det['box']
+
+
 @dataclass
 class CameraModel:
     """Pinhole camera in model-frame pixels plus mounting height."""
@@ -263,23 +272,28 @@ class CameraModel:
     img_h: int = MODEL_H
     img_w: int = MODEL_W
     tilt: float = 0.0     # rows the horizon falls per column to the right (a camera tilted sideways, or a cross slope)
+    bend: float = 0.0     # how much the lens bends the picture (models/lens.py)
+
+    @property
+    def lens(self) -> Lens:
+        return Lens(self.cx, self.cy, self.img_w / 2, self.bend)
 
     @classmethod
     def from_prior(cls, crop: CropGeometry, hfov_deg: float = 90.0,
-                   height_m: float = 1.35) -> 'CameraModel':
+                   height_m: float = 1.35, bend: float = 0.0) -> 'CameraModel':
         """
         Prior for an uncalibrated dashcam: given horizontal FoV of the source
         video, principal point at the source image centre, horizon through the
-        principal point (camera roughly level).
+        principal point (camera roughly level). bend is the lens's, in the crop.
         """
-        f_src = (crop.src_w / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
+        f_src = focal_length(crop.src_w / 2.0, hfov_deg, bend * (crop.src_w / crop.crop_w) ** 2)
         f = f_src * crop.scale
         cx = (crop.src_w / 2.0 - crop.x0) * crop.scale
         cy = (crop.src_h / 2.0 - crop.y0) * crop.scale
         out_h = int(round(crop.crop_h * crop.scale))
         out_w = int(round(crop.crop_w * crop.scale))
         return cls(fx=f, fy=f, cx=cx, cy=cy, horizon_v=cy, height_m=height_m,
-                   img_h=out_h, img_w=out_w)
+                   img_h=out_h, img_w=out_w, bend=bend)
 
     # ------------------------------------------------------------------
     def level_row(self, v: float, u: float) -> float:
@@ -407,6 +421,8 @@ class HorizonEstimator:
                 continue
             if x1 <= 1 or x2 >= self.img_w - 2:
                 continue
+            x1, y1, x2, y2 = flat_of(det)
+            h = y2 - y1
             vote = y2 - h * self.prior_height_m / obj_h
             # Keep any vote inside the image's upper three quarters. A camera
             # pitched down (lots of hood) puts the horizon near the top: on

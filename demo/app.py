@@ -78,14 +78,14 @@ print("Ready.")
 
 def _gpu_seconds(video_path, hfov_deg=None):
     """GPU time to ask for, with a margin: ~0.16 s per analysed frame there, plus
-    decoding, plus the first call moving the models over. ZeroGPU serves short
+    decoding, plus the first call moving the models over and the look at the lens. ZeroGPU serves short
     requests first, and long ones may never get a GPU."""
     cap = cv2.VideoCapture(video_path)
     stride, n = sampling(cap.get(cv2.CAP_PROP_FPS) or 30.0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
                          max_frames=LIVE_FRAMES)
     megapixels = cap.get(cv2.CAP_PROP_FRAME_WIDTH) * cap.get(cv2.CAP_PROP_FRAME_HEIGHT) / 1e6
     cap.release()
-    return int(min(GPU_SECONDS, 12 + 0.2 * n + 0.003 * megapixels * n * stride))
+    return int(min(GPU_SECONDS, 15 + 0.2 * n + 0.003 * megapixels * n * stride))
 
 
 class _Watch:
@@ -94,8 +94,11 @@ class _Watch:
     def __init__(self, engine):
         self.engine, self.packer = engine, ClipPacker()
 
-    def reset(self, frame_dt):
-        self.engine.reset(frame_dt=frame_dt)
+    def measure_bend(self, frames):
+        return self.engine.measure_bend(frames)
+
+    def reset(self, frame_dt, bend):
+        self.engine.reset(frame_dt=frame_dt, bend=bend)
 
     def process_frame(self, rgb):
         result = self.engine.process_frame(rgb)

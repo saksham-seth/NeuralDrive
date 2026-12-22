@@ -1,6 +1,6 @@
 # Time to collision and the warning vs KITTI tracking ground truth
 
-Generated 2026-12-22 15:49 UTC by `scripts/evaluate_kitti_ttc.py`. 21 training sequences, 7987 frames at 10 Hz (13.3 min). Label boxes as detections (no detector); `noisy` adds box-edge noise at the level the filters assume. Ground-truth TTC = nearest-corner range / closing speed (line fit over 0.7 s), constant velocity, as the pipeline estimates it.
+Generated 2026-12-22 17:27 UTC by `scripts/evaluate_kitti_ttc.py`. 21 training sequences, 7987 frames at 10 Hz (13.3 min). Label boxes as detections (no detector); `noisy` adds box-edge noise at the level the filters assume. Ground-truth TTC = nearest-corner range / closing speed (line fit over 0.7 s), constant velocity, as the pipeline estimates it.
 
 ## Vehicles: TTC error by ground-truth TTC
 
@@ -110,22 +110,22 @@ Closing-speed error (median |v - v_GT|, m/s) by ground-truth range; share with a
 
 ## Collision warning vs the same rule on ground truth
 
-Ground-truth warning episode = consecutive frames with an in-path object (|x| < 1.8 m) at ground-truth TTC <= 2.5 s. Hit = the pipeline shows 'warning' within the episode +- 0.5 s; delay = first pipeline warning - episode start. A pipeline warning episode is false if ground truth stays 'clear' over it +- 0.5 s ('at GT caution' if it reaches caution only).
+Ground-truth warning episode = consecutive frames with an in-path object (|x| < 1.8 m) at ground-truth TTC <= 2.5 s that does not only cross the lane (at its present sideways speed its centre is still within 3.2 m by then). In brackets: the same with crossing objects counted too. Hit = the pipeline shows 'warning' within the episode +- 0.5 s; delay = first pipeline warning - episode start. A pipeline warning episode is false if ground truth stays 'clear' over it +- 0.5 s ('at GT caution' if it reaches caution only).
 
 Rule `agreed` is the shipped one; `range_rate_only` and `box_expansion_only` drive the same warning with one cue (ablation).
 
 | Run | Rule | GT episodes | Hit | Median delay | Pipeline episodes | True | At GT caution | False | False / hour |
 |---|---|---|---|---|---|---|---|---|---|
-| oracle | agreed | 26 | 22 (85%) | +0.0 s | 18 | 15 | 1 | 2 | 9.0 |
-| oracle noisy | agreed | 26 | 23 (88%) | -0.1 s | 28 | 16 | 5 | 7 | 31.6 |
-| truefov_selfcal | agreed | 26 | 23 (88%) | -0.1 s | 24 | 15 | 3 | 6 | 27.0 |
-| truefov_selfcal | range_rate_only | 26 | 24 (92%) | -0.5 s | 35 | 18 | 6 | 11 | 49.6 |
-| truefov_selfcal | box_expansion_only | 26 | 23 (88%) | -0.5 s | 23 | 15 | 3 | 5 | 22.5 |
-| truefov_selfcal noisy | agreed | 26 | 23 (88%) | -0.5 s | 36 | 17 | 7 | 12 | 54.1 |
-| truefov_selfcal noisy | range_rate_only | 26 | 23 (88%) | -0.5 s | 52 | 17 | 12 | 23 | 103.7 |
-| truefov_selfcal noisy | box_expansion_only | 26 | 23 (88%) | -0.5 s | 39 | 15 | 7 | 17 | 76.6 |
-| prior_selfcal | agreed | 26 | 23 (88%) | -0.1 s | 23 | 15 | 3 | 5 | 22.5 |
-| prior_selfcal noisy | agreed | 26 | 23 (88%) | -0.5 s | 38 | 17 | 6 | 15 | 67.6 |
+| oracle | agreed | 12 (26) | 11 (14) | +0.0 s | 16 | 11 | 2 | 3 | 13.5 |
+| oracle noisy | agreed | 12 (26) | 11 (14) | -0.1 s | 23 | 10 | 4 | 9 | 40.6 |
+| truefov_selfcal | agreed | 12 (26) | 11 (15) | -0.1 s | 22 | 11 | 2 | 9 | 40.6 |
+| truefov_selfcal | range_rate_only | 12 (26) | 12 (16) | -0.4 s | 28 | 12 | 1 | 15 | 67.6 |
+| truefov_selfcal | box_expansion_only | 12 (26) | 11 (15) | -0.5 s | 21 | 11 | 2 | 8 | 36.1 |
+| truefov_selfcal noisy | agreed | 12 (26) | 11 (15) | -0.1 s | 32 | 10 | 4 | 18 | 81.1 |
+| truefov_selfcal noisy | range_rate_only | 12 (26) | 11 (15) | -0.5 s | 43 | 11 | 5 | 27 | 121.7 |
+| truefov_selfcal noisy | box_expansion_only | 12 (26) | 11 (15) | -0.5 s | 36 | 10 | 5 | 21 | 94.7 |
+| prior_selfcal | agreed | 12 (26) | 11 (15) | -0.1 s | 21 | 11 | 2 | 8 | 36.1 |
+| prior_selfcal noisy | agreed | 12 (26) | 11 (15) | -0.1 s | 34 | 10 | 4 | 20 | 90.1 |
 
 Frame-level confusion of the shipped rule (rows ground truth, columns the level shown, after the 1 s hold), per run:
 
@@ -133,49 +133,49 @@ Frame-level confusion of the shipped rule (rows ground truth, columns the level 
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 7179 | 103 | 166 |
-| caution | 182 | 106 | 50 |
-| warning | 9 | 15 | 177 |
+| clear | 7437 | 97 | 200 |
+| caution | 62 | 70 | 12 |
+| warning | 4 | 9 | 96 |
 
 **oracle noisy**
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 6935 | 238 | 275 |
-| caution | 163 | 96 | 79 |
-| warning | 10 | 7 | 184 |
+| clear | 7216 | 230 | 288 |
+| caution | 57 | 53 | 34 |
+| warning | 4 | 5 | 100 |
 
 **truefov_selfcal**
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 6923 | 180 | 345 |
-| caution | 142 | 108 | 88 |
-| warning | 9 | 20 | 172 |
+| clear | 7137 | 177 | 420 |
+| caution | 54 | 63 | 27 |
+| warning | 4 | 12 | 93 |
 
 **truefov_selfcal noisy**
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 6569 | 382 | 497 |
-| caution | 119 | 90 | 129 |
-| warning | 10 | 17 | 174 |
+| clear | 6809 | 344 | 581 |
+| caution | 37 | 60 | 47 |
+| warning | 4 | 10 | 95 |
 
 **prior_selfcal**
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 6986 | 172 | 290 |
-| caution | 144 | 107 | 87 |
-| warning | 9 | 19 | 173 |
+| clear | 7206 | 164 | 364 |
+| caution | 57 | 60 | 27 |
+| warning | 4 | 11 | 94 |
 
 **prior_selfcal noisy**
 
 | GT \ shown | clear | caution | warning |
 |---|---|---|---|
-| clear | 6635 | 319 | 494 |
-| caution | 123 | 87 | 128 |
-| warning | 10 | 16 | 175 |
+| clear | 6881 | 275 | 578 |
+| caution | 41 | 54 | 49 |
+| warning | 4 | 8 | 97 |
 
 ## Notes
 

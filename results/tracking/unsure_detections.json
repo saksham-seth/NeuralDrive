@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-22 15:54 UTC",
+ "generated": "2026-12-22 17:32 UTC",
  "halves": {
   "even": {
    "chosen": "confident boxes only",
@@ -49,11 +49,11 @@
      },
      "score": 0.5795353947799681,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 5,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 8,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -102,11 +102,11 @@
      },
      "score": 0.5813243438097054,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 5,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 8,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -155,11 +155,11 @@
      },
      "score": 0.5815309414902631,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 6,
+      "gt_episodes": 2,
+      "hits": 2,
       "pred_episodes": 8,
-      "pred_true": 3,
-      "pred_false": 5,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -208,11 +208,11 @@
      },
      "score": 0.583524253032006,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 6,
+      "gt_episodes": 2,
+      "hits": 2,
       "pred_episodes": 8,
-      "pred_true": 3,
-      "pred_false": 5,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -261,11 +261,11 @@
      },
      "score": 0.58688468391023,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 10,
-      "pred_true": 4,
-      "pred_false": 5,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 8,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -314,11 +314,11 @@
      },
      "score": 0.586856317465783,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 10,
-      "pred_true": 4,
-      "pred_false": 5,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 8,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -367,10 +367,10 @@
      },
      "score": 0.5867558779882875,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
       "pred_false": 5,
       "frames": 3224
      }
@@ -420,10 +420,10 @@
      },
      "score": 0.5872839090611458,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
       "pred_false": 5,
       "frames": 3224
      }
@@ -473,11 +473,11 @@
      },
      "score": 0.5856048641803842,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 3,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     },
@@ -526,11 +526,11 @@
      },
      "score": 0.5855266741089377,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 3,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     },
@@ -579,11 +579,11 @@
      },
      "score": 0.5853423183367897,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 3,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     },
@@ -632,11 +632,11 @@
      },
      "score": 0.5856583727271153,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 3,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     },
@@ -685,11 +685,11 @@
      },
      "score": 0.588467522685585,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 4,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     }
@@ -740,10 +740,10 @@
      },
      "score": 0.5681102669688203,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 25,
-      "pred_true": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 22,
+      "pred_true": 8,
       "pred_false": 11,
       "frames": 4784
      }
@@ -793,10 +793,10 @@
      },
      "score": 0.5848439740274726,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 16,
-      "pred_episodes": 23,
-      "pred_true": 14,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 20,
+      "pred_true": 8,
       "pred_false": 9,
       "frames": 4784
      }
@@ -851,10 +851,10 @@
      },
      "score": 0.5681102669688203,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 25,
-      "pred_true": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 22,
+      "pred_true": 8,
       "pred_false": 11,
       "frames": 4784
      }
@@ -904,10 +904,10 @@
      },
      "score": 0.5715482451904269,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 24,
-      "pred_true": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 21,
+      "pred_true": 8,
       "pred_false": 10,
       "frames": 4784
      }
@@ -957,10 +957,10 @@
      },
      "score": 0.5735465323027902,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 24,
-      "pred_true": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 21,
+      "pred_true": 8,
       "pred_false": 10,
       "frames": 4784
      }
@@ -1010,11 +1010,11 @@
      },
      "score": 0.5746603868370548,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 26,
-      "pred_true": 12,
-      "pred_false": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 22,
+      "pred_true": 8,
+      "pred_false": 11,
       "frames": 4784
      }
     },
@@ -1063,11 +1063,11 @@
      },
      "score": 0.5727069065786328,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 27,
-      "pred_true": 13,
-      "pred_false": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 23,
+      "pred_true": 8,
+      "pred_false": 11,
       "frames": 4784
      }
     },
@@ -1116,11 +1116,11 @@
      },
      "score": 0.5770658501597814,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 27,
-      "pred_true": 13,
-      "pred_false": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 23,
+      "pred_true": 8,
+      "pred_false": 11,
       "frames": 4784
      }
     },
@@ -1169,11 +1169,11 @@
      },
      "score": 0.5779893382552485,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 27,
-      "pred_true": 13,
-      "pred_false": 12,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 23,
+      "pred_true": 8,
+      "pred_false": 11,
       "frames": 4784
      }
     },
@@ -1222,11 +1222,11 @@
      },
      "score": 0.579383250357342,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 28,
-      "pred_true": 13,
-      "pred_false": 13,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 24,
+      "pred_true": 8,
+      "pred_false": 12,
       "frames": 4784
      }
     },
@@ -1275,10 +1275,10 @@
      },
      "score": 0.5768686444834153,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 28,
-      "pred_true": 13,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 24,
+      "pred_true": 8,
       "pred_false": 12,
       "frames": 4784
      }
@@ -1328,10 +1328,10 @@
      },
      "score": 0.5768782917598485,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 28,
-      "pred_true": 13,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 24,
+      "pred_true": 8,
       "pred_false": 12,
       "frames": 4784
      }
@@ -1381,10 +1381,10 @@
      },
      "score": 0.5769883727234406,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 28,
-      "pred_true": 13,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 24,
+      "pred_true": 8,
       "pred_false": 12,
       "frames": 4784
      }
@@ -1434,11 +1434,11 @@
      },
      "score": 0.5795585947049116,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 15,
-      "pred_episodes": 27,
-      "pred_true": 13,
-      "pred_false": 13,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 23,
+      "pred_true": 8,
+      "pred_false": 11,
       "frames": 4784
      }
     },
@@ -1487,10 +1487,10 @@
      },
      "score": 0.5848439740274726,
      "warning": {
-      "gt_episodes": 19,
-      "hits": 16,
-      "pred_episodes": 23,
-      "pred_true": 14,
+      "gt_episodes": 10,
+      "hits": 9,
+      "pred_episodes": 20,
+      "pred_true": 8,
       "pred_false": 9,
       "frames": 4784
      }
@@ -1542,11 +1542,11 @@
      },
      "score": 0.5795353947799681,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 5,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 8,
+      "pred_true": 2,
+      "pred_false": 6,
       "frames": 3224
      }
     },
@@ -1595,11 +1595,11 @@
      },
      "score": 0.588467522685585,
      "warning": {
-      "gt_episodes": 7,
-      "hits": 7,
-      "pred_episodes": 9,
-      "pred_true": 4,
-      "pred_false": 4,
+      "gt_episodes": 2,
+      "hits": 2,
+      "pred_episodes": 7,
+      "pred_true": 2,
+      "pred_false": 5,
       "frames": 3224
      }
     }

@@ -26,7 +26,7 @@ def _drive(tmp_path, lines, n, keep=lambda f: True):
 def test_warns_about_an_approaching_car(tmp_path):
     path = _drive(tmp_path, _approach(z0=45.0, speed=10.0, n=36), 36)
     frames, size = replay(path, hfov_from_calib(P2, W))
-    records, agree, false, missed = score_sequence(tmp_path, '0000', frames, size)
+    records, agree, false, missed, crossings = score_sequence(tmp_path, '0000', frames, size)
     assert size == (H, W) and len(frames) == 36
     assert [e['hit'] for e in agree['gt_episodes']] == [True] and not false and not missed
     assert np.mean([r['matched'] for r in records]) > 0.9
@@ -35,14 +35,14 @@ def test_warns_about_an_approaching_car(tmp_path):
 def test_a_car_the_detector_never_sees_is_a_missed_event(tmp_path):
     path = _drive(tmp_path, _approach(z0=45.0, speed=10.0, n=36), 36, keep=lambda f: False)
     frames, size = replay(path, 80.0)
-    records, agree, false, missed = score_sequence(tmp_path, '0000', frames, size)
+    records, agree, false, missed, crossings = score_sequence(tmp_path, '0000', frames, size)
     assert not any(r['matched'] for r in records) and not false
     assert len(missed) == 1 and missed[0]['type'] == 'Car' and missed[0]['ttc_gt'] < 2.5
 
 
 def test_no_event_and_no_warning_at_constant_distance(tmp_path):
     path = _drive(tmp_path, [_label(f, 0, (0.0, 1.65, 25.0)) for f in range(30)], 30)
-    _, agree, false, missed = score_sequence(tmp_path, '0000', *replay(path, 80.0))
+    _, agree, false, missed, crossings = score_sequence(tmp_path, '0000', *replay(path, 80.0))
     assert not agree['gt_episodes'] and not false and not missed
 
 
@@ -91,3 +91,13 @@ def _pass_behind(hide):
 def test_an_object_coming_out_from_behind_another_is_not_an_approach():
     assert all(r is None for r in _pass_behind(hide=True))
     assert max(r for r in _pass_behind(hide=False) if r is not None) > 0.5      # without the nearer car: an approach
+
+
+def test_a_car_that_only_crosses_is_not_an_event(tmp_path):
+    """Closing at 10 m/s from 24 m, and passing from left to right at 12 m/s: in
+    the lane for three frames, 1.8 s before it could be reached."""
+    path = _drive(tmp_path, [_label(f, 0, (-12.0 + 1.2 * f, 1.65, 24.0 - f)) for f in range(20)], 20)
+    _, agree, _, missed, crossings = score_sequence(tmp_path, '0000', *replay(path, 80.0))
+    assert not agree['gt_episodes'] and not agree['pred_episodes'] and not missed
+    assert len(agree['lane_episodes']) == 1
+    assert len(crossings) == 1 and crossings[0]['x_then'] > 3.2

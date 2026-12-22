@@ -29,8 +29,8 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from inference.engine import to_model_frame
-from inference.pipeline import MIN_SCORE, WarningPipeline
-from inference.video import MAX_FRAMES, sampling
+from inference.pipeline import MIN_SCORE, WarningPipeline, measure_bend
+from inference.video import LENS_FRAMES, MAX_FRAMES, sampling, spread_frames
 from models.detector import Detector, is_ego_vehicle
 from models.geometry import MODEL_H, MODEL_W, compute_crop
 from models.prediction import tracker as tracker_mod
@@ -39,12 +39,21 @@ from models.segformer_module import SegFormerModule
 SAMPLE_CLIPS = [f'demo/sample_clips/vid{i}.mp4' for i in (1, 2, 3)]
 
 
+def detect(detector, rgb):
+    crop = compute_crop(*rgb.shape[:2], MODEL_H, MODEL_W)
+    return detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
+                           (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
+
+
 def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     stride, n_frames = sampling(fps, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), max_frames=max_frames)
+    looked_at = list(spread_frames(cap, stride * n_frames, LENS_FRAMES))
+    cap.release()
+    cap = cv2.VideoCapture(path)
     pipe = WarningPipeline()
-    pipe.reset(frame_dt=stride / fps)
+    pipe.reset(frame_dt=stride / fps, bend=measure_bend(looked_at, [detect(detector, f) for f in looked_at]))
     nis = []
     orig = tracker_mod.RangeKF.update
 
@@ -63,9 +72,7 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
             if k % stride == 0:
                 rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                 H, W = rgb.shape[:2]
-                crop = compute_crop(H, W, MODEL_H, MODEL_W)
-                dets = detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
-                                       (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
+                dets = detect(detector, rgb)
                 seg = None
                 if segformer is not None:
                     with torch.no_grad():

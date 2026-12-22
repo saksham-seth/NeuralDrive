@@ -31,7 +31,7 @@ import math
 import numpy as np
 
 from models.detector import CLASS_GROUP as _CLASS_GROUP
-from models.geometry import MAX_RANGE_M, MIN_RANGE_M, box_edge_sigma_px
+from models.geometry import MAX_RANGE_M, MIN_RANGE_M, box_edge_sigma_px, flat_of
 
 
 def iou_matrix(a, b):
@@ -279,9 +279,9 @@ class Track:
         if det.get('hidden', False):
             return
         if self.scale_kf is None:
-            self.scale_kf = ScaleKF(det['box'], accel_std=self.accel_std)
+            self.scale_kf = ScaleKF(flat_of(det), accel_std=self.accel_std)
         else:
-            self.scale_kf.update(det['box'])
+            self.scale_kf.update(flat_of(det))
 
     def _update_range(self, det):
         m = self._measurement(det)
@@ -444,6 +444,7 @@ class Tracker:
         d['class_name'] = t.class_name
         d['class_id'] = t.class_id
         d['velocity'], d['velocity_sigma'] = 0.0, None
+        d['lateral_velocity'], d['lateral_cov'] = 0.0, None
         # Never seen with a visible ground contact (no range filter yet): the
         # range is the raw box-bottom one, which is only an upper bound
         d['range_is_bound'] = t.range_kf is None and not d.get('contact_visible', True)
@@ -454,6 +455,8 @@ class Tracker:
             if t.range_kf.n_updates >= 3:
                 d['velocity'] = float(vz)
                 d['velocity_sigma'] = float(math.sqrt(t.range_kf.P[3, 3]))
+                d['lateral_velocity'] = float(vx)
+                d['lateral_cov'] = tuple(float(t.range_kf.P[i, j]) for i, j in ((0, 0), (0, 2), (2, 2)))
             t.history.append((float(x), float(z)))
             t.history = t.history[-30:]
         # Box expansion rate (1/s) = 1/TTC from the box height alone (ScaleKF):

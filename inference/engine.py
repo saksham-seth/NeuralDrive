@@ -15,7 +15,7 @@ from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
-from inference.pipeline          import MIN_SCORE, WarningPipeline
+from inference.pipeline          import MIN_SCORE, WarningPipeline, measure_bend
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -235,29 +235,41 @@ class DriveEngine(WarningPipeline):
         self._depth_ema = None
         self._depth_alpha = 0.35
 
-    def reset(self, frame_dt=None):
-        """Clear all per-video state. frame_dt = stride / source_fps."""
-        super().reset(frame_dt)
+    def reset(self, frame_dt=None, bend=0.0):
+        """Clear all per-video state (WarningPipeline.reset)."""
+        super().reset(frame_dt, bend)
         self._seg_ema          = None
         self._depth_ema        = None
         self._last_uncertainty = None
         self.bev_renderer.reset()
 
     @torch.no_grad()
-    def perceive(self, rgb_frame, resized, fcos_out=None):
+    def measure_bend(self, frames):
+        """How much the lens bends the pictures of a video, from a few of its frames
+        (RGB); for reset(bend=...)."""
+        if self.detector_kind == 'fcos':
+            return 0.0
+        return measure_bend(frames, [self._detect(f) for f in frames])
+
+    def _detect(self, rgb_frame):
+        # Full-resolution crop: small, distant objects need those pixels.
+        crop = compute_crop(*rgb_frame.shape[:2], MODEL_H, MODEL_W)
+        src_crop = rgb_frame[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
+        return self.detector.detect(src_crop, (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
+
+    @torch.no_grad()
+    def perceive(self, rgb_frame, resized, fcos_out=None, labels_only=False):
         """The networks the warning needs, on one frame: raw detections (scores
         down to MIN_SCORE) and segmentation probabilities
-        (19, 256, 512). resized = to_model_frame(rgb_frame)."""
+        (19, 256, 512), or with labels_only the label map alone (faster).
+        resized = to_model_frame(rgb_frame)."""
         # SegFormer handles its own normalisation
-        probs = self.segformer.predict(resized)       # float32, CPU
+        probs = self.segformer.labels(resized) if labels_only else self.segformer.predict(resized)
         if self.detector_kind == 'fcos':
             dets = _decode_fcos(fcos_out['det_cls'], fcos_out['det_reg'], fcos_out['det_ctr'],
                                 round_boxes=False)
         else:
-            # Full-resolution crop: small, distant objects need those pixels.
-            crop = compute_crop(*rgb_frame.shape[:2], MODEL_H, MODEL_W)
-            src_crop = rgb_frame[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
-            dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
+            dets = self._detect(rgb_frame)
         return dets, probs
 
     @torch.no_grad()
@@ -341,8 +353,8 @@ class DriveEngine(WarningPipeline):
             'scene_summary': summary,
             'frame_idx':     self.frame_idx - 1,
             'horizon_v':     self.camera.horizon_v,
-            'camera':        {'f': self.camera.fy, 'cx': self.camera.cx,
+            'camera':        {'f': self.camera.fy, 'cx': self.camera.cx, 'cy': self.camera.cy,
                               'horizon_v': self.camera.horizon_v, 'height_m': self.camera.height_m,
-                              'tilt': self.camera.tilt,
+                              'tilt': self.camera.tilt, 'bend': self.camera.bend,
                               'height_known': self.horizon.height_known},
         }

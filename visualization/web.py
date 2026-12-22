@@ -23,6 +23,7 @@ import numpy as np
 from inference.fcw import IN_PATH_HALF_WIDTH_M, WARNING_TTC_S, CAUTION_TTC_S, agreed_ttc, in_path
 from inference.video import encode, source_frames, video_fps
 from models.geometry import MODEL_H, MODEL_W, compute_crop
+from models.lens import Lens
 
 SCENE_W, SCENE_H = 1536, 768
 
@@ -91,20 +92,22 @@ def _road_edges(seg, camera, rows_min=30):
     the 5th and 95th percentile of the road pixels on the row that far away.
     An edge outside the picture is None.
     """
-    edges = {}
+    edges, (h, w) = {}, seg.shape
+    lens = Lens(camera['cx'], camera['cy'], w / 2, camera['bend'])
+    first, last = (math.floor(lens.flatten(u, camera['cy'])[0]) for u in (0, w))
+    columns = np.arange(first, last)
     for z in ROAD_Z:
-        row = int(round(camera['horizon_v'] + camera['f'] * camera['height_m'] / z))
-        if not 0 <= row < seg.shape[0]:
+        # The points of the road that far away lie on a line, which slopes if the horizon is
+        # tilted and is a curve in the picture of a lens that bends it
+        rows = camera['horizon_v'] + camera['f'] * camera['height_m'] / z + camera['tilt'] * (columns - camera['cx'])
+        u, v = (np.round(p).astype(int) for p in lens.distort(columns, rows))
+        seen = (u >= 0) & (u < w) & (v >= 0) & (v < h)
+        road = np.flatnonzero(seen)[seg[v[seen], u[seen]] == 0]
+        if len(road) < rows_min:
             continue
-        # The same distance on every column: a tilted horizon makes it a sloping line
-        rows = np.clip(np.round(row + camera['tilt'] * (np.arange(seg.shape[1]) - camera['cx'])), 0, seg.shape[0] - 1)
-        cols = np.flatnonzero(seg[rows.astype(int), np.arange(seg.shape[1])] == 0)
-        if len(cols) < rows_min:
-            continue
-        lo, hi = np.percentile(cols, (5, 95))
-        to_x = lambda u: (u - camera['cx']) * z / camera['f']
-        w = seg.shape[1]
-        edges[z] = (to_x(lo) if cols[0] > 0.01 * w else None, to_x(hi) if cols[-1] < 0.99 * w else None)
+        lo, hi = np.percentile(columns[road], (5, 95))
+        to_x = lambda c: (c - camera['cx']) * z / camera['f']
+        edges[z] = (to_x(lo) if u[road[0]] > 0.01 * w else None, to_x(hi) if u[road[-1]] < 0.99 * w else None)
     return edges
 
 
@@ -153,7 +156,8 @@ class ClipPacker:
         return {'level': fcw['level'], 'lead': lead, 'objects': objects, 'road': self._road(result),
                 'hood': _num(result['ego_row'], 1),
                 'cam': {'f': _num(cam['f']), 'cx': _num(cam['cx']), 'horizon': _num(cam['horizon_v']),
-                        'height': _num(cam['height_m'], 3), 'tilt': _num(cam['tilt'], 4), 'known': int(cam['height_known'])}}
+                        'height': _num(cam['height_m'], 3), 'tilt': _num(cam['tilt'], 4),
+                        'cy': _num(cam['cy']), 'bend': _num(cam['bend']), 'known': int(cam['height_known'])}}
 
 
 def clip_info(fps, stride, hfov_deg, hfov_known, source_size):

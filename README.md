@@ -11,9 +11,9 @@ against ground truth on public driving datasets.
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-[![The demo: footage with the lane and distances drawn in, the same road in 3D, and a sign that turns from green to yellow to red](docs/assets/demo.gif)](https://huggingface.co/spaces/saksham-seth/neuraldrive)
+[![The demo: footage with the lane and distances drawn in, the same road in 3D, and a sign that turns from green to yellow](docs/assets/demo.gif)](https://huggingface.co/spaces/saksham-seth/neuraldrive)
 
-*Closing on a slower car: caution under 4 s to collision, warning at 2.5 s.*
+*Closing on a slower car. The sign turns yellow at 4 s to collision, and red at 2.5 s.*
 
 ## Results
 
@@ -25,8 +25,8 @@ against ground truth on public driving datasets.
 | **Time to collision** | 10% / 16% / 19% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | from the detector |
 | | 15% / 24% / 14% for vehicles in the lane | same | from the detector |
 | | 9% / 12% / 16% for all closing vehicles | same | labelled |
-| **Collision warning** | catches 23 of 26 events, with 13 false warnings in 13.3 minutes | KITTI tracking | from the detector |
-| | catches the same number, with 6 false warnings | same | labelled |
+| **Collision warning** | catches 11 of 12 events, with 14 false warnings in 13.3 minutes | KITTI tracking | from the detector |
+| | catches the same number, with 9 false warnings | same | labelled |
 | **Tracking** | cars 70.3 HOTA, 79.6 MOTA; pedestrians 48.3 HOTA, 41.7 MOTA | KITTI tracking, middle 2:1 of the image | from the detector |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
@@ -56,10 +56,13 @@ Z = f · h / (y − v)
 **The camera calibrates itself.** Cars have a known typical height, so each detected car links its
 box height to its position below the horizon. A robust line fit through many cars gives the
 horizon, the camera height and how far the camera is tilted sideways, without a calibration target.
+Wide-angle lenses bend straight lines, so the bend is measured first, from the kerbs, lane markings and
+poles in a few frames of the video.
 
 **Time to collision is measured twice.** One estimate divides distance by closing speed, from a
 Kalman filter on each object's position. The other uses only how fast the object's box grows, which
-needs no camera parameters at all. The system warns only when both are short.
+needs no camera calibration. The system warns only when both are short, and not about an object that
+will have crossed the lane by then.
 
 **Distances come with calibrated intervals.** Split conformal prediction turns errors measured on
 KITTI and Cityscapes into 90% intervals, which are then checked on cities left out of the calibration.
@@ -79,13 +82,20 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   the wider of the two results, brought that to 91.2%.
 - **Box growth beats distance for time to collision.** On labelled boxes its median error is 4–5%
   below 4 s, against 17–22% for distance over closing speed. Requiring both cues still pays off:
-  with detector-like noise, false warnings fall to 12, from 23 with distance alone and 17 with box
-  growth alone, and all three catch 23 of the 26 events.
-- **The real detector adds false warnings.** It catches as many events as the labelled boxes do, but
-  false warnings went from 6 to 22. The largest group, nine of them, were cars or people partly
-  hidden behind something else: the box holds only the visible part, so it ends too high and grows as
-  more comes into view, which looks like an approach. Setting such boxes aside, with thresholds
-  chosen on Cityscapes, brought the 22 down to 18 without losing an event.
+  with detector-like noise, false warnings fall to 18, from 27 with distance alone and 21 with box
+  growth alone, and all three catch 11 of the 12 events.
+- **A car that crosses the lane is not on a collision course.** The first version of the warning, and the first
+  version of its test, counted any object in the lane. In 14 of the 26 events this gave on KITTI, the
+  object was only passing through. Taking its sideways speed into account leaves 12 events and cuts false
+  warnings from 19 to 14, with the same 11 events caught.
+- **Two of the three sample clips were filmed through lenses that bend the picture.** A car crossing at a
+  constant distance then grows on its way to the middle, which looks like an approach. On Cityscapes
+  images bent in the same way, distances within 40 m were 22% off, and 10% once the bend was
+  measured and undone, the same as in the original images.
+- **The real detector adds false warnings.** The largest group in its first run on KITTI, nine of 22, were cars
+  or people partly hidden behind something else: the box holds only the visible part, so it ends too
+  high and grows as more comes into view. Setting such boxes aside, with thresholds chosen on
+  Cityscapes, now avoids 5 false warnings.
 - **Weak detections kept false tracks alive.** ByteTrack uses low-score boxes to carry a track through
   gaps. Here they often kept it on a road sign, a beacon or a shop display instead of a person. Leaving
   them out was chosen on half of the KITTI drives. On the other half it cut false warnings from 11 to 9
@@ -115,12 +125,9 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 
 ## Limitations
 
-- **False warnings are far too frequent for a product.** 13 in 13.3 minutes is about 60 an hour, and
-  four in ten of the warnings shown are false.
-- **Lens distortion is not corrected.** A wide-angle lens shrinks what is near the sides of the picture,
-  so a car crossing towards the middle seems to approach. The suburban clip in the demo shows one false
-  warning of this kind. KITTI and Cityscapes are published without distortion and do not show it.
-- **KITTI contains no actual near-collisions.** Its 26 events are moments in normal traffic when
+- **False warnings are far too frequent for a product.** 14 in 13.3 minutes is about 63 an hour, and
+  half of the warnings shown are false.
+- **KITTI contains no actual near-collisions.** Its 12 events are moments in normal traffic when
   something in the lane is within 2.5 s at constant speed.
 - **Without the field of view, distances are only relative.** The default guess of 90° reads 13%
   short on KITTI and 55% short on Cityscapes, so the demo hides the intervals until it is given.
@@ -150,7 +157,8 @@ look around:
 
 ![A suburban street in the demo, coloured by its segmentation, with the same road in 3D beside it](docs/assets/demo.jpg)
 
-*The sample clips come without camera data, so their distances assume a 90° field of view.*
+*The sample clips come without camera data. The motorway clip's field of view, 60°, was worked out from its lane
+markings, which repeat every 9 m in the UK. The other two assume 90°.*
 
 From Python:
 
@@ -173,6 +181,7 @@ Every accuracy figure above comes from a script in [`scripts/`](scripts) whose o
 ```bash
 python scripts/evaluate_cityscapes3d.py       # distance, end to end
 python scripts/evaluate_kitti.py              # distance, KITTI
+python scripts/evaluate_lens.py               # the lens correction
 python scripts/calibrate_range_intervals.py   # distance intervals
 python scripts/evaluate_kitti_ttc.py          # time to collision and warning, labelled boxes
 python scripts/evaluate_kitti_fcw.py          # the same with the detector

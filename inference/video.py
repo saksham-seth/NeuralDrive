@@ -10,6 +10,7 @@ import subprocess
 # one-minute upload at ~1 Hz, too slow for the range and scale filters.
 TARGET_HZ = 10.0
 MAX_FRAMES = 150          # 15 s at 10 Hz; longer videos are cut, not thinned
+LENS_FRAMES = 8           # looked at first, to find how much the lens bends the picture
 
 
 def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
@@ -18,6 +19,15 @@ def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
     stride = max(1, round(src_fps / target_hz))
     n = (total_frames + stride - 1) // stride if total_frames > 0 else max_frames
     return stride, min(max_frames, n)
+
+
+def spread_frames(cap, end, n):
+    """n frames (RGB) spread evenly over the first `end` ones."""
+    for i in np.unique(np.linspace(0, max(end - 1, 0), n).astype(int)):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, bgr = cap.read()
+        if ok:
+            yield cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
 
 def iter_video(video_path, engine, max_frames=MAX_FRAMES, target_hz=TARGET_HZ):
@@ -35,8 +45,11 @@ def iter_video(video_path, engine, max_frames=MAX_FRAMES, target_hz=TARGET_HZ):
     total    = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     stride, n_to_proc = sampling(src_fps, total, target_hz, max_frames)
 
+    bend = engine.measure_bend(list(spread_frames(cap, stride * n_to_proc, LENS_FRAMES)))
+    cap.release()
+    cap = cv2.VideoCapture(video_path)
     # Seconds between processed frames: needed to turn per-frame motion into m/s
-    engine.reset(frame_dt=stride / src_fps)
+    engine.reset(frame_dt=stride / src_fps, bend=bend)
     results   = []
     frame_num = 0
 

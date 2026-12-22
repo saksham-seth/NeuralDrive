@@ -73,3 +73,14 @@ class SegFormerModule:
         # Return softmax probabilities — same format our EMA expects
         probs = F.softmax(upsampled.squeeze(0), dim=0)   # (19, 256, 512)
         return probs.cpu()
+
+    @torch.no_grad()
+    def labels(self, resized_rgb_np):
+        """The most likely class of each pixel, (256, 512) uint8. The same as
+        predict(...).argmax(0), without bringing all 19 maps back from the GPU."""
+        x = torch.from_numpy(resized_rgb_np).to(self.device).permute(2, 0, 1)[None].float() / 255.0
+        mean, std = (torch.tensor(v, device=self.device).view(1, 3, 1, 1)
+                     for v in (self.processor.image_mean, self.processor.image_std))
+        logits = self.model(pixel_values=(x - mean) / std).logits
+        up = F.interpolate(logits, size=(MODEL_H, MODEL_W), mode='bilinear', align_corners=False)
+        return up[0].argmax(dim=0).to(torch.uint8).cpu().numpy()

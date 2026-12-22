@@ -40,6 +40,12 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   bumper underside), which lies behind the nearest corner. The distance is shortened by a fixed
   amount per class, fitted on Cityscapes 3D train: 0.69 m for cars, 1.04 m for trucks, 1.56 m for
   buses, 0.24–0.28 m for two-wheelers, none for pedestrians.
+- **Lens.** A wide-angle lens bends straight lines, and the equations above need them straight. One number
+  describes the bend ([Fitzgibbon 2001](https://doi.org/10.1109/CVPR.2001.990465)): a point `r`
+  half-widths from the centre of the picture belongs at `r / (1 + b·r²)`. It is measured once per video, from
+  eight frames: most long edges in a street are straight, so `b` is the value that makes them straightest.
+  The edges of vehicles and of the camera car's hood are left out. Every box is then moved to
+  where a camera without distortion would have seen it. See [Lens distortion](#lens-distortion).
 - **Focal length** is the one quantity that must be supplied, as a horizontal field of view. Without
   it, 90° is assumed. A wrong value scales every distance by the same factor: −13% on KITTI's
   81.5° lens, −55% on Cityscapes' 48.7° lens.
@@ -78,6 +84,9 @@ flicker. These thresholds are a design choice, not fitted to data.
   frames.
 - **Boxes cut by the image side** never count as in the lane unless they cover the image centre. The
   visible part is nearer the middle, so a parked car being passed would otherwise slide into the lane.
+- **Objects that only cross.** An object gives no warning if, at its present sideways speed, its centre will be more than
+  3.2 m from the camera's axis when the time is up, by at least 2σ. That is half the camera car's width
+  (0.9 m) plus half the length of a car seen from the side (2.3 m).
 - **What it does not model.** The lane is a straight 3.6 m corridor, so an oncoming car on a bend can
   count as in the lane.
 
@@ -136,6 +145,37 @@ until a level horizon fits them better. Without the second part it was switched 
 cars in view happened to fit both. The rule was chosen on the Cityscapes training cities with the boxes
 tilted by up to 2.4° on purpose, where it cut the error from 17.5% to 10.6% and the switching to under a
 third.
+
+#### Lens distortion
+
+KITTI and Cityscapes are published with the distortion of their lenses removed, so the tables above say nothing
+about it. Dashcams are not corrected. A bend of −0.1 moves what is at the side of the picture by a tenth of half
+its width, and a fisheye lens that sees 115° has −0.36.
+
+**Finding the bend.** Twelve pictures from each Cityscapes city were bent on purpose by a known amount. KITTI
+also publishes its original pictures, as its wide-angle lens took them, with their calibration: six were used from
+each of 20 drives.
+
+| Pictures | True bend | Median error | Largest error | Bend reported |
+|---|---|---|---|---|
+| Cityscapes as published (21 cities) | 0 | 0.00 | 0.00 | in none |
+| Cityscapes, bent (3–21 cities) | −0.1 / −0.2 / −0.3 | 0.00 / 0.02 / 0.02 | 0.08 / 0.06 / 0.04 | in all |
+| KITTI originals (20 drives) | −0.11 | 0.03 | 0.11 | in 14 |
+
+**What it does to distances.** The detector's boxes on Cityscapes val, moved to where the bent lens would have
+shown them. Median error (bias) for vehicles within 40 m, with everything else as in the pipeline.
+
+| Bend | Not corrected: middle / sides of the picture | Corrected with the bend found |
+|---|---|---|
+| 0 | 10% (+4%) / 10% (+3%) | the same |
+| −0.1 | 9% (−4%) / 9% (−5%) | 10% (+2%) / 9% (−1%) |
+| −0.2 | 14% (−13%) / 13% (−11%) | 10% (+2%) / 9% (0%) |
+| −0.3 | 22% (−21%) / 19% (−18%) | 10% (+4%) / 9% (+1%) |
+
+A mild bend costs nothing, as the calibration of height and horizon absorbs it. A strong one costs as much as a
+wrong field of view, and the correction brings the error back to that of the original pictures.
+
+`scripts/evaluate_lens.py`, in [`results/distance/lens.md`](../results/distance/lens.md).
 
 ### Cityscapes 3D, the detector's own boxes
 
@@ -256,28 +296,39 @@ number of object-frames in brackets.
   1% with distance over closing speed alone.
 
 The warning is scored against the same rule applied to ground truth: an object whose centre is within
-1.8 m of the camera's axis with a true TTC ≤ 2.5 s. KITTI has no near-collisions. Its 26 such events
-(17 vehicles, 5 pedestrians, 4 cyclists) are ordinary traffic that a constant-velocity model briefly
+1.8 m of the camera's axis with a true TTC ≤ 2.5 s, and which will not have crossed the lane by then
+(centre within 3.2 m). KITTI has no near-collisions. Its 12 such events
+(7 with vehicles, 3 with pedestrians, 2 with a cyclist) are ordinary traffic that a constant-velocity model briefly
 puts 2.5 s away. So this checks that the estimates reach the rule's decision, not that the rule
 predicts crashes. Hit = a warning within the event (± 0.5 s). False = a warning while ground truth
 stays clear (± 0.5 s).
 
-| Warning from | Hits (of 26) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
+| Warning from | Hits (of 12) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
 |---|---|---|---|---|
-| **Both cues (shipped)** | **23 (88%)** | **−0.1 s** | **6** | **23 hits, 12 false** |
-| Range rate alone | 24 | −0.5 s | 11 | 23 hits, 23 false |
-| Box expansion alone | 23 | −0.5 s | 5 | 23 hits, 17 false |
+| **Both cues (shipped)** | **11** | **−0.1 s** | **9** | **11 hits, 18 false** |
+| Range rate alone | 12 | −0.4 s | 15 | 11 hits, 27 false |
+| Box expansion alone | 11 | −0.5 s | 8 | 11 hits, 21 false |
 
-Three more warnings (seven with noise) came while the truth was at caution level, and count as neither.
-Of the 6 false warnings, 2 were cars just outside the lane edge and 4 were people beside the road that
-the calibration placed in the lane. Of the 12 false warnings with box noise, 6 came from one drive (0019). It has few cars to calibrate
-from, so distances read 30% short, and people on the pavement landed in the lane. Two more were cars just
-outside the lane edge and two were pedestrians beside the lane. One was a pedestrian ahead whose TTC read
-2.5 s against a true 6.5 s, and one came at the start of a track. With the true road plane there were 2 false warnings
-(7 with noise).
+Two more warnings (four with noise) came while the truth was at caution level, and count as neither. Most
+false warnings are about cars just outside the lane edge, or people beside the road whom the calibration placed
+in the lane. With the true road plane there were 3 (9 with noise).
 
-KITTI's tracking labels call seated people `Person`, not `Person_sitting` as its documentation does. An
-earlier version of this page missed those 676 labels and gave 5 false warnings instead of 6.
+#### Objects that only cross
+
+Until 22 December 2026 the warning and its test counted every object in the lane, including cars crossing a
+junction ahead. That gave 26 events, and in 14 of them the labels show the object leaving the lane again
+before the 2.5 s are up. This came to light on a sample clip: it warned about a car crossing at
+9 m/s that was long gone when the time ran out. Both now leave such objects out.
+
+This changes the numbers in two ways, so both are given. The 3.2 m follow from the size of a car. No
+threshold was fitted on KITTI.
+
+| | Events caught | False warnings |
+|---|---|---|
+| Before, scored as before (every object in the lane) | 23 of 26 | 13 |
+| Before, scored as now (crossing objects left out) | 11 of 12 | 19 |
+| **Now, scored as now** | **11 of 12** | **14** |
+| Now, scored as before | 14 of 26 | 14 |
 
 ### With the detector
 
@@ -294,24 +345,26 @@ drives, so the second run is not a fully independent test. It gave 18.
 Scoring the tracker then showed that low-score detections cost more than they gave. They were left
 out by a choice made on half of these drives and tested on the other half (see
 [Low-score detections](#low-score-detections)), which gave 14. Fitting the camera's sideways tilt (see
-[Camera tilt](#camera-tilt)), done for the distances, left the 13 below. No other rule or threshold
-changed.
+[Camera tilt](#camera-tilt)), done for the distances, left 13. These counts are by the earlier definition of an event.
+The change for [objects that only cross](#objects-that-only-cross) made six of the warnings that had
+counted as right false, and leaves the 14 below. No other rule or threshold changed.
 
 `scripts/evaluate_kitti_fcw.py`, with every false warning and missed event listed, in
 [`results/time_to_collision/warning_end_to_end.md`](../results/time_to_collision/warning_end_to_end.md).
 
-| Boxes | Field of view | Hits (of 26) | Median delay | Warnings shown | False warnings (in 13.3 min) |
+| Boxes | Field of view | Hits (of 12) | Median delay | Warnings shown | False warnings (in 13.3 min) |
 |---|---|---|---|---|---|
-| **Detector (the pipeline)** | given | **23 (88%)** | **+0.1 s** | 32 | **13** |
-| Detector | guessed (90°) | 23 | +0.1 s | 35 | 14 |
-| Without fitting the tilt | given | 23 | +0.1 s | 33 | 14 |
-| With low-score detections | given | 22 | +0.1 s | 34 | 16 |
-| Without the hidden-object rule | given | 22 | +0.1 s | 39 | 19 |
-| Labelled | given | 23 | −0.1 s | 24 | 6 |
-| Labelled, with box noise | given | 23 | −0.5 s | 36 | 12 |
+| **Detector (the pipeline)** | given | **11** | **+0.1 s** | 27 | **14** |
+| Detector | guessed (90°) | 11 | +0.1 s | 28 | 15 |
+| Without fitting the tilt | given | 11 | +0.1 s | 27 | 14 |
+| With low-score detections | given | 11 | +0.2 s | 30 | 17 |
+| Without the hidden-object rule | given | 11 | +0.1 s | 33 | 19 |
+| Warning about crossing objects too | given | 11 | +0.1 s | 32 | 19 |
+| Labelled | given | 11 | −0.1 s | 22 | 9 |
+| Labelled, with box noise | given | 11 | −0.1 s | 32 | 18 |
 
-The three rows in the middle each undo one choice and keep the others. One of the 32 warnings came while
-the truth was at caution level, and counts as neither.
+The four rows in the middle each undo one choice and keep the others. Three of the 27 warnings came while
+the truth was at caution level, and count as neither.
 
 Time to collision, field of view given. A missed detection counts as no estimate.
 
@@ -328,11 +381,11 @@ the objects it sets aside.
 The tracked distance to vehicles has a median error of 8% / 6% / 6% / 8% at 0–10 / 10–20 / 20–40 /
 40+ m, with 95–100% of labelled vehicles found.
 
-**Where the 13 false warnings come from**, sorted by eye from the frame where each one starts:
+**Where the 14 false warnings come from**, sorted by eye from the frame where each one starts:
 
 | Cause | Warnings |
 |---|---|
-| A car or person partly hidden behind something else, so its box ends well above the road | 4 |
+| A car or person partly hidden behind something else, so its box ends well above the road | 5 |
 | A bicycle parked at the roadside | 3 |
 | Really within 2.5 s, but 2.1–2.4 m from the centre instead of under 1.8 m | 4 |
 | A cyclist on a cycle path, placed in the lane | 1 |
@@ -350,8 +403,7 @@ would have meant tuning on this test.
 An earlier version of this page listed one of the 22 as café chairs. KITTI's labels and a closer look show
 people seated at the table with their legs hidden, so it is counted as partly hidden.
 
-**The 3 missed events** are short (1–4 frames) and at the edge of the rule: each object is 1.5–1.7 m
-from the centre, and two have a true TTC of 2.4–2.5 s.
+**The missed event** is a pedestrian 1.7 m from the centre, at the edge of the lane, for 4 frames.
 
 **A bug this test found.** When an object's distance changed abruptly, the position filter could treat
 every new measurement as an outlier and carry on past the camera, giving warnings about cars at −4 m.
@@ -360,17 +412,19 @@ false warnings went from 23 to 22 with the field of view given, and from 22 to 2
 
 ### Sample clips
 
-These have no ground truth. The highway clip vid1 never warns. vid2 gives a
-caution and then a 1.2 s warning at TTC 2.5 s, as the car closes on a slower one.
+These have no ground truth. The motorway clip vid1 never warns. On the highway in vid2, the car closes on a
+slower one and gets a caution, down to 2.7 s. The suburban street in vid3 stays clear.
 
-vid3, a suburban street, gives a caution and later a **false warning** (1.9 s) for two cars that cross
-the junction 7–8 m ahead, while the camera car is standing or moving off at under 1 m/s. The cause is the lens. A wide-angle lens
-shrinks what is near the sides of the picture, so a car crossing towards the middle grows on screen
-without coming any closer. The second car's box grows from 27 to 44 px on its way to the
-middle and shrinks again after it. The growth is what a fisheye lens gives at a constant distance, to
-within 3 px. Neither KITTI nor Cityscapes can show this, as their
-images are published with the distortion removed. Before the tilt was fitted, that error happened to
-cancel this one and the clip stayed clear.
+vid2 and vid3 were filmed through lenses that bend the picture (−0.24 and −0.38). Without the correction,
+vid2 gives a 1.2 s warning as well. vid3 used to give a caution and a 1.9 s warning, both false, for two
+cars that crossed the junction 7–8 m ahead while the camera car was standing or moving off at under 1 m/s. The second
+car's box grows from 27 to 44 px on its way to the middle and shrinks again after it, which is what this lens
+gives at a constant distance, to within 3 px. Either correction alone, the lens or leaving out crossing objects,
+keeps the clip clear.
+
+Lane markings give a rough check of the distances. In vid1 they repeat every 9 m (UK, 6 m mark and 3 m gap), which
+puts the field of view at 58–61°. With the default guess of 90° its distances came out over 40% short, so the
+demo's copy uses 60°. In vid2 they repeat every 40 ft (US) and agree with its distances to within 5%.
 
 ## Detection and segmentation
 
@@ -455,10 +509,10 @@ again. Every setting is in
 
 | Drives | Low-score detections | Cars: HOTA / MOTA | Pedestrians | False warnings | Events caught |
 |---|---|---|---|---|---|
-| Even (chosen on) | used | 72.6 / 84.4 | 43.3 / 2.5 | 5 | 7 of 7 |
-| | left out | 73.1 / 85.0 | 44.6 / 23.2 | 4 | 7 of 7 |
-| **Odd (tested on)** | used | 67.2 / 71.6 | 46.4 / 31.4 | 11 | 15 of 19 |
-| | **left out** | **67.7 / 74.3** | **49.3 / 46.5** | **9** | **16 of 19** |
+| Even (chosen on) | used | 72.6 / 84.4 | 43.3 / 2.5 | 6 | 2 of 2 |
+| | left out | 73.1 / 85.0 | 44.6 / 23.2 | 5 | 2 of 2 |
+| **Odd (tested on)** | used | 67.2 / 71.6 | 46.4 / 31.4 | 11 | 9 of 10 |
+| | **left out** | **67.7 / 74.3** | **49.3 / 46.5** | **9** | **9 of 10** |
 
 The idea to look at this setting came from a score over all 21 drives, so the odd half was not entirely
 unseen. The tracker's other settings were not chosen on KITTI.
@@ -474,15 +528,15 @@ surprises with the noise it expects; for a consistent filter its mean is 2.
 
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
-| vid1 (highway, 10 Hz) | 56 | 2.5 s | 23% | 1.4 |
-| vid2 (highway, hood in view, 12 Hz) | 34 | 1.7 s | 26% | 2.4 |
-| vid3 (suburban, 10 Hz) | 27 | 4.7 s | 59% | 1.3 |
+| vid1 (highway, 10 Hz) | 56 | 2.5 s | 23% | 1.45 |
+| vid2 (highway, hood in view, 12 Hz) | 34 | 1.7 s | 26% | 2.32 |
+| vid3 (suburban, 10 Hz) | 27 | 4.7 s | 59% | 1.25 |
 
 The hidden-wheels rule matters here. Before it, vid2's mean NIS was 5.7 (10.2 under 20 m). The excess
 came from four oncoming cars behind a concrete median, whose boxes ended at the top of the wall. With
 it, the mean was 3.1 (1.7 under 20 m). Setting aside objects hidden behind others brought it to 2.7,
-and from 2.8 to 2.0 on vid1. Leaving out low-score detections gave 1.4, 2.1 and 1.0, and fitting the
-tilt the values above. They are below 2 on vid1 and vid3, so there the filter expects more noise than it
+and from 2.8 to 2.0 on vid1. Leaving out low-score detections gave 1.4, 2.1 and 1.0, fitting the
+tilt 1.4, 2.4 and 1.3, and correcting the lens the values above. They are below 2 on vid1 and vid3, so there the filter expects more noise than it
 sees. This check also caught a bug in the first version of the tilt, which no benchmark showed: when the tilt
 was switched on, a far car close to the horizon was moved to 500 m, and its filter then took every
 measurement for an outlier (13.6 on vid1). Such a track now starts again from its next box.
@@ -495,13 +549,13 @@ lifetime was 3.2, 2.4 and 4.9 s with low-score detections.
 - **Detection.** The detector has not been fine-tuned on dashcam video. COCO has no "rider" class, so
   a cyclist is a person plus a bicycle.
 - **Flat road.** Braking and hills shift the true horizon, and the online estimate lags.
-- **Lens distortion is not corrected.** On a wide-angle lens, distances near the sides of the picture read
-  too far (13 m for a car 8 m away on vid3), and crossing traffic can look like an approach.
+- **The lens** is described by one number, measured from the video. With few straight edges in view, a mild bend
+  goes unnoticed (6 of KITTI's 20 original drives), and it is taken to be centred in the picture.
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of cars:
   0.3–1.2 m). Pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car
   the boxes are compared instead, which needs both objects to be detected and most of the lower edge
-  to be covered. Partly hidden cars and people still cause over a quarter of the false warnings.
+  to be covered. Partly hidden cars and people still cause over a third of the false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 61%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
@@ -517,8 +571,9 @@ redistributed, so they are not in this repository.
 | Data | Files | Folder | Script |
 |---|---|---|---|
 | [Cityscapes](https://www.cityscapes-dataset.com/downloads/) | `gtFine_trainvaltest.zip`, `leftImg8bit_trainvaltest.zip` | `data/cityscapes/` | `evaluate.py` |
-| Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py` |
+| Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py`, `evaluate_lens.py` (after the last one) |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
+| [KITTI raw](https://www.cvlibs.net/datasets/kitti/raw_data.php) (optional) | calibration files, and a few pictures from any `_extract` drives | see the script | `evaluate_lens.py --kitti-raw` |
 | [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for `evaluate_kitti_fcw.py`, whose saved detections the last two read | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py`, `evaluate_kitti_tracking.py`, `study_unsure_detections.py` |
 
 Each script writes a Markdown and a JSON file to `results/`, and most accept `--limit N` for a
@@ -551,6 +606,7 @@ this way.
 - Monocular range for FCW: [Stein, Mano & Shashua, IV 2003](https://ieeexplore.ieee.org/document/1212895)
 - Cityscapes 3D: [Gählert et al., CVPRW 2020](https://arxiv.org/abs/2006.07864)
 - Split conformal prediction: [Lei et al., JASA 2018](https://arxiv.org/abs/1604.04173)
+- Lens distortion with one parameter: [Fitzgibbon, CVPR 2001](https://doi.org/10.1109/CVPR.2001.990465)
 - Putting objects in perspective: [Hoiem, Efros & Hebert, CVPR 2006](https://dhoiem.cs.illinois.edu/projects/pop/)
 - ByteTrack: [Zhang et al., ECCV 2022](https://arxiv.org/abs/2110.06864)
 - C-BIoU tracker: [Yang et al., WACV 2023](https://arxiv.org/abs/2211.14317)

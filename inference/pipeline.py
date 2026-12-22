@@ -8,11 +8,15 @@ detections (scripts/evaluate_kitti_fcw.py) without running the networks again.
 """
 import math
 
+import numpy as np
+
 from inference.fcw import ForwardCollisionWarning, annotate_ttc
 from models.detector import CLASS_GROUP, is_ego_vehicle
 from models.geometry import (HIDDEN_SHARE, MODEL_H, MODEL_W, CameraModel, HoodEstimator, HorizonEstimator,
-                             box_edge_sigma_px, compute_crop, contact_offset_m, contact_visible, covered_share)
+                             box_edge_sigma_px, compute_crop, contact_offset_m, contact_visible, covered_share,
+                             flat_of)
 from models.intervals import range_interval
+from models.lens import BendEstimator
 from models.prediction.tracker import Tracker
 
 PRIOR_HFOV_DEG = 90.0   # range scale when the video's FOV is not given
@@ -26,6 +30,24 @@ def is_hidden(det, confident):
     others = [o['box'] for o in confident if o is not det
               and not (group == 'person' and CLASS_GROUP.get(o['class_name']) == 'two_wheeler')]
     return covered_share(det['box'], others) >= HIDDEN_SHARE
+
+
+def measure_bend(pictures, detections):
+    """
+    How much a video's lens bends its pictures (models/lens.py), from a few frames
+    spread over it: RGB pictures, and the detector's boxes in each. The edges of
+    vehicles and of the camera car's hood are curved, so they are left out.
+    """
+    hood, estimate = HoodEstimator(), BendEstimator()
+    for dets in detections:
+        hood.update([d['box'] for d in dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)])
+    for rgb, dets in zip(pictures, detections):
+        c = compute_crop(*rgb.shape[:2], MODEL_H, MODEL_W)
+        estimate.add(rgb[c.y0:c.y0 + c.crop_h, c.x0:c.x0 + c.crop_w],
+                     ignore=[np.divide(d['box'], (MODEL_W, MODEL_H) * 2) for d in dets
+                             if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)],
+                     bottom=(hood.row or MODEL_H) / MODEL_H, centre_y=(c.src_h / 2 - c.y0) / c.crop_h)
+    return estimate.bend()
 
 
 class WarningPipeline:
@@ -59,6 +81,7 @@ class WarningPipeline:
         self.tracker = Tracker(new_track_thresh=0.5, low_thresh=0.5)
         self.fcw     = ForwardCollisionWarning()
         # Per-video state: the camera is built from the first frame's size
+        self.bend      = 0.0
         self.camera    = None
         self.horizon   = None
         self.hood      = HoodEstimator()
@@ -71,8 +94,10 @@ class WarningPipeline:
         self.fov_known = hfov_deg is not None
         self.hfov_deg  = float(hfov_deg) if self.fov_known else PRIOR_HFOV_DEG
 
-    def reset(self, frame_dt=None):
-        """Clear all per-video state. frame_dt = stride / source_fps."""
+    def reset(self, frame_dt=None, bend=0.0):
+        """Clear all per-video state. frame_dt = stride / source_fps; bend = how
+        much this video's lens bends the picture (measure_bend)."""
+        self.bend = float(bend)
         if frame_dt is not None:
             self.frame_dt = float(frame_dt)
         self.tracker.reset(frame_dt=self.frame_dt)
@@ -97,11 +122,14 @@ class WarningPipeline:
         # ── Metric range from ground-plane geometry ─────────────────────────
         if self.camera is None:
             crop = compute_crop(src_h, src_w, MODEL_H, MODEL_W)
-            self.camera  = CameraModel.from_prior(crop, self.hfov_deg, self.cam_height_m)
+            self.camera  = CameraModel.from_prior(crop, self.hfov_deg, self.cam_height_m, self.bend)
             # Joint fit of horizon and camera height from car boxes: without it a
             # wrong height prior biases range differently at each distance.
             self.horizon = HorizonEstimator(self.camera.horizon_v, self.cam_height_m,
                                             fit_height=self.fit_cam_height)
+        if self.bend:
+            for det in raw_dets:
+                det['flat_box'] = self.camera.lens.flat_box(det['box'])
         confident = [d for d in raw_dets if d['confidence'] >= self.tracker.high_thresh]
         height_old, horizon_old, tilt_old = self.camera.height_m, self.camera.horizon_v, self.camera.tilt
         self.horizon.calibrate(self.camera, confident)
@@ -112,7 +140,7 @@ class WarningPipeline:
         for det in raw_dets:
             # Range to the nearest point, not to the lowest visible one
             off = contact_offset_m(det['class_name']) if self.contact_offset else 0.0
-            wx, wz, sz, ok = self.camera.box_to_world(det['box'], offset_m=off)
+            wx, wz, sz, ok = self.camera.box_to_world(flat_of(det), offset_m=off)
             det['range_offset_m'] = off
             # False when the box bottom is not a fixed, visible ground point (cut
             # by the border or hood, or ending on an occluder such as a wall or a
@@ -124,7 +152,7 @@ class WarningPipeline:
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2
             det['lateral_sigma'] = self.camera.lateral_sigma(
-                wx, wz, sz, sigma_u_px=box_edge_sigma_px(det['box']))
+                wx, wz, sz, sigma_u_px=box_edge_sigma_px(flat_of(det)))
             det['range_valid']   = ok    # False if box bottom is above the horizon
 
         # Confirmed tracks seen this frame. The tracker replaces box (Kalman-
