@@ -3,7 +3,6 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 import subprocess
-import tempfile
 
 
 # KITTI tracking's rate, where the time to collision and the warning were
@@ -116,52 +115,67 @@ def interpolate_result(a, b, t, rgb):
     return out
 
 
+def source_frames(video_path, results, stride):
+    """
+    (source frame as RGB, dashboard state) for every frame of the video from the
+    first processed one to the last. Processed frames come with their own
+    result, the ones between with an interpolated one (interpolate_result).
+    """
+    from inference.engine import to_model_frame
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise FileNotFoundError(f"Cannot open video: {video_path}")
+    try:
+        for k in range((len(results) - 1) * stride + 1):
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            i, j = divmod(k, stride)
+            yield rgb, (results[i] if j == 0 else
+                        interpolate_result(results[i], results[i + 1], j / stride, to_model_frame(rgb)))
+    finally:
+        cap.release()
+
+
+def encode(frames, fps, path, crf=23, keyint=None):
+    """Write RGB frames (all the same, even size) as an H.264 mp4, straight through
+    a pipe. keyint: frames between keyframes; small makes seeking fast."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    ffmpeg = None
+    for frame in frames:
+        if ffmpeg is None:
+            h, w = frame.shape[:2]
+            ffmpeg = subprocess.Popen(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+                 "-r", f"{fps:.6f}", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                 *(["-g", str(keyint)] if keyint else []),
+                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", path], stdin=subprocess.PIPE)
+        ffmpeg.stdin.write(np.ascontiguousarray(frame).tobytes())
+    if ffmpeg is None:
+        raise ValueError("no frames to write")
+    ffmpeg.stdin.close()
+    if ffmpeg.wait() != 0:
+        raise RuntimeError(f"ffmpeg could not write {path}")
+
+
+def video_fps(video_path):
+    cap = cv2.VideoCapture(video_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    cap.release()
+    return fps
+
+
 def write_video(video_path, results, stride, path, compose=None):
     """
-    Write the dashboard video at the source frame rate, from the first to the
-    last processed frame. Processed frames show their own results. Every frame
-    in between is the real source frame with interpolated annotations
-    (interpolate_result), not a cross-fade of two dashboards: that showed
-    every box and label twice.
+    Write the 2x2 dashboard video at the source frame rate. The frames between
+    processed ones are the real source frames with interpolated annotations, not
+    a cross-fade of two dashboards: that showed every box and label twice.
     """
     if not results:
         return
     if compose is None:
         from visualization.composer import make_combined_frame as compose
-    from inference.engine import to_model_frame
-
-    os.makedirs(os.path.dirname(os.path.abspath(path)) or '.', exist_ok=True)
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        raise FileNotFoundError(f"Cannot open video: {video_path}")
-    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
-        tmp_path = tmp.name
-    writer = None
-    last = (len(results) - 1) * stride
-    try:
-        for k in range(last + 1):
-            ok, bgr = cap.read()
-            if not ok:
-                break
-            i, j = divmod(k, stride)
-            if j == 0:
-                frame = compose(results[i])
-            else:
-                rgb = to_model_frame(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-                frame = compose(interpolate_result(results[i], results[i + 1], j / stride, rgb))
-            if writer is None:
-                h, w = frame.shape[:2]
-                writer = cv2.VideoWriter(tmp_path, cv2.VideoWriter_fourcc(*"mp4v"), src_fps, (w, h))
-            writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
-    finally:
-        cap.release()
-        if writer is not None:
-            writer.release()
-
-    subprocess.run(
-        ["ffmpeg", "-y", "-i", tmp_path, "-c:v", "libx264", "-pix_fmt", "yuv420p",
-         "-movflags", "+faststart", path],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    os.remove(tmp_path)
+    encode((compose(state) for _, state in source_frames(video_path, results, stride)),
+           video_fps(video_path), path)

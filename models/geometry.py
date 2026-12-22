@@ -395,6 +395,11 @@ class HorizonEstimator:
         return self._fit
 
     @property
+    def height_known(self) -> bool:
+        """Whether height_m comes from the traffic (the joint fit) or is still the prior."""
+        return self._fitted() is not None
+
+    @property
     def height_m(self) -> float:
         """Camera height: the joint-fit estimate when available, else the prior."""
         fit = self._fitted()

@@ -31,8 +31,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Python packages the demo imports, plus the data files they read
 PACKAGES = ('data', 'inference', 'models', 'visualization')
-EXTRA = ('demo/app.py', 'LICENSE', 'models/range_intervals.json')
-MEDIA = ('demo/precomputed/',)
+EXTRA = ('demo/app.py', 'demo/files.py', 'LICENSE', 'models/range_intervals.json')
+MEDIA = ('demo/precomputed/', 'demo/web/')
 
 # The versions the demo was tested with. Gradio comes from the SDK version in
 # the README header, and the version of `spaces` from the platform.
@@ -55,7 +55,7 @@ README = """\
 title: NeuralDrive
 emoji: 🚗
 colorFrom: gray
-colorTo: blue
+colorTo: gray
 sdk: gradio
 sdk_version: {gradio}
 python_version: "3.12"
@@ -71,13 +71,10 @@ preload_from_hub:
 
 # NeuralDrive
 
-Collision warning from a single dashcam. It detects and tracks vehicles and people, estimates their
-distance from the geometry of the road, and warns when the time to collision gets short.
+Forward collision warning from a single dashcam. It tracks the vehicles and people in view, works out
+how far away they are from the geometry of the road, and warns when the time to collision gets short.
 
-The three samples were analysed in advance and show at once. An uploaded clip is analysed live, up
-to its first 15 s.
-
-Code, method, evaluation and limitations: https://github.com/saksham-seth/NeuralDrive
+Code, method and evaluation: https://github.com/saksham-seth/NeuralDrive
 
 The code is under the MIT license. The segmentation model (SegFormer) has a non-commercial license
 from NVIDIA.
@@ -91,7 +88,7 @@ def tracked_files():
 
 def wanted(path):
     if path in EXTRA or path.startswith(MEDIA):
-        return True
+        return not path.endswith('history.html')     # local demos only
     return path.endswith('.py') and any(path.startswith(p + '/') for p in PACKAGES)
 
 

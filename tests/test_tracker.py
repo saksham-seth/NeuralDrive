@@ -139,6 +139,17 @@ def test_lost_track_that_coasts_past_the_camera_is_dropped():
     assert tr.tracks == []                              # passed the camera: gone
 
 
+def test_object_in_view_is_never_behind_the_camera():
+    """A range filter that runs away (here: a wrong 30 m/s closing speed, then
+    measurements it takes for outliers) restarts instead of passing the camera."""
+    tr = Tracker()
+    tr.reset(frame_dt=0.1)
+    z = [40.0 - 3.0 * i for i in range(8)] + [19.0] * 25
+    out = [tr.update([_det([100, 100, 140, 140], z=v, sigma_z=0.2)]) for v in z]
+    assert all(d['world_z'] > 0 for frame in out for d in frame)
+    assert out[-1][0]['world_z'] == pytest.approx(19.0, abs=1.0)
+
+
 def test_no_range_from_a_box_without_a_visible_contact():
     """Regression (vid2): a car alongside, cut by the image side, read 1.6 m
     (its side at the image edge); those readings must not move the filter."""

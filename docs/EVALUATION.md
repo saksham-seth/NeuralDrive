@@ -4,10 +4,10 @@ The details behind the [README](../README.md): how each part works, how it was t
 and how to reproduce them. Every table names the script that produced it, and the raw outputs are in
 [`results/`](../results).
 
-**Contents:** [Method](#method) · [Distance](#distance) · [Distance intervals](#distance-intervals) ·
-[Time to collision and the warning](#time-to-collision-and-the-warning) ·
-[Detection and segmentation](#detection-and-segmentation) · [Tracking](#tracking) ·
-[Limitations in detail](#limitations-in-detail) · [Reproducing](#reproducing) ·
+Contents: [Method](#method), [Distance](#distance), [Distance intervals](#distance-intervals),
+[Time to collision and the warning](#time-to-collision-and-the-warning),
+[Detection and segmentation](#detection-and-segmentation), [Tracking](#tracking),
+[Limitations in detail](#limitations-in-detail), [Reproducing](#reproducing),
 [References](#references)
 
 ## Method
@@ -46,7 +46,8 @@ Association follows ByteTrack ([Zhang et al. 2022](https://arxiv.org/abs/2110.06
 IoU for small, distant boxes ([Yang et al. 2023](https://arxiv.org/abs/2211.14317)). Each object has
 three Kalman filters: on its box, on its ground-plane position, and on its box scale. The position
 filter takes its measurement noise from `σ_Z` above, down-weights outliers, and gives closing speed
-with an uncertainty.
+with an uncertainty. If it drifts to a point behind the camera while the object is still in view, it
+starts again from the current box.
 
 It uses no distance from a box whose bottom is not a visible ground point: one cut by an image side,
 by the frame's bottom or by the camera car's hood, or one that ends on a wall, fence, pole, hedge,
@@ -179,7 +180,9 @@ with a 3D box per frame, which gives a true closing speed: a line fitted to the 
 position over 0.7 s. Ground-truth TTC is the distance to the nearest corner over that speed, i.e.
 constant velocity, the quantity the pipeline estimates.
 
-**The labelled 2D boxes stand in for the detector**, so this measures geometry, tracking and warning
+### Labelled boxes
+
+The labelled 2D boxes stand in for the detector, so this measures geometry, tracking and warning
 logic. A second run adds noise to every box edge at the level the filters assume (0.5 px + 4% of box
 height, fitted to the detector's jitter on the sample clips). Self-calibration runs per drive.
 
@@ -195,7 +198,7 @@ number of object-frames in brackets.
 | Range rate (range filter) | 94% / 17% / +3% | 84% / 23% / +6% | 69% / 33% / −5% |
 | Box expansion (scale filter) | 90% / 4% / +1% | 80% / 5% / +2% | 53% / 8% / +1% |
 | **Both, the later one (what the warning uses)** | **89% / 9% / +6%** | **75% / 12% / +11%** | **47% / 17% / +9%** |
-| Same, with box noise | 88% / 14% / +9% | 74% / 18% / +13% | 44% / 25% / +14% |
+| Same, with box noise | 88% / 13% / +9% | 74% / 18% / +13% | 44% / 25% / +14% |
 | Both, vehicles in the lane only | 97% / 14% / +1% (87) | 78% / 18% / +17% (225) | 47% / 16% / +1% (495) |
 
 ![Estimated against true time to collision on KITTI tracking, for distance over closing speed, box growth and both](assets/ttc_kitti.png)
@@ -221,7 +224,7 @@ stays clear (± 0.5 s).
 | Warning from | Hits (of 26) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
 |---|---|---|---|---|
 | **Both cues (shipped)** | **23 (88%)** | **−0.1 s** | **5** | **23 hits, 11 false** |
-| Range rate alone | 24 | −0.5 s | 9 | 24 hits, 19 false |
+| Range rate alone | 24 | −0.5 s | 9 | 24 hits, 18 false |
 | Box expansion alone | 23 | −0.5 s | 4 | 23 hits, 14 false |
 
 Three more warnings (five with noise) came while the truth was at caution level, and count as neither.
@@ -231,7 +234,61 @@ ahead whose TTC read 2.3 and 2.5 s against a true 13 and 6.5 s, two were cars ju
 edge, and one came at the start of a track. With the true road plane there were 2 false warnings
 (5 with noise).
 
-**On the sample clips**, which have no ground truth, the highway clip vid1 never warns. vid2 gives a
+### With the detector
+
+The same 21 drives again, now from the images: D-FINE finds the objects, SegFormer flags hidden
+wheels, and the code after the networks is the demo's own. The labels are used only for scoring, and
+events, hits and false warnings are defined as above. The rules and thresholds were set before this
+test and not changed after it.
+
+`scripts/evaluate_kitti_fcw.py`, with every false warning and missed event listed, in
+[`results/time_to_collision/warning_end_to_end.md`](../results/time_to_collision/warning_end_to_end.md).
+
+| Boxes | Field of view | Hits (of 26) | Median delay | Warnings shown | False warnings (in 13.3 min) |
+|---|---|---|---|---|---|
+| **Detector** | given | **23 (88%)** | **+0.1 s** | 43 | **22** |
+| Detector | guessed (90°) | 23 | +0.1 s | 44 | 23 |
+| Labelled | given | 23 | −0.1 s | 23 | 5 |
+| Labelled, with box noise | given | 23 | −0.5 s | 32 | 11 |
+
+Three of the 43 came while the truth was at caution level, and count as neither.
+
+Time to collision, field of view given. A missed detection counts as no estimate.
+
+| Closing objects | Truth 0–2 s | 2–4 s | 4–8 s |
+|---|---|---|---|
+| Vehicles | 94% / 11% / +9% (3,488) | 85% / 17% / +11% (3,580) | 61% / 20% / +7% (3,180) |
+| Vehicles in the lane | 100% / 17% / +10% (88) | 87% / 27% / +24% (228) | 57% / 14% / +5% (499) |
+| People and cyclists | 68% / 23% / +19% (619) | 62% / 21% / +18% (1,272) | 29% / 24% / −1% (1,986) |
+
+The tracked distance to vehicles has a median error of 8% / 6% / 7% / 9% at 0–10 / 10–20 / 20–40 /
+40+ m, with 95–100% of labelled vehicles found.
+
+**Where the 22 false warnings come from**, sorted by eye from the frame where each one starts:
+
+| Cause | Count |
+|---|---|
+| A car or person mostly hidden behind another one, so its box ends well above the road | 8 |
+| Not a road user: a garage wall, a road-works beacon, café chairs | 3 |
+| Really within 2.5 s, but 2.1–2.3 m from the centre instead of under 1.8 m | 3 |
+| A car or cyclist 4–8 m to the side, placed in the lane by mistake | 3 |
+| Bicycles standing at the roadside | 2 |
+| Unclear from the frame | 3 |
+
+The labelled boxes never show the first two kinds, as KITTI outlines the whole of a partly hidden car
+and does not label walls. That is likely most of the gap between 5 and 22.
+
+**The 3 missed events** are short (1–4 frames) and at the edge of the rule: each object is 1.5–1.7 m
+from the centre, and two have a true TTC of 2.4–2.5 s.
+
+**A bug this test found.** When an object's distance changed abruptly, the position filter could treat
+every new measurement as an outlier and carry on past the camera, giving warnings about cars at −4 m.
+It now restarts from the current box. This made the output sensible, but it barely changed the score:
+false warnings went from 23 to 22 with the field of view given, and from 22 to 23 with it guessed.
+
+### Sample clips
+
+These have no ground truth. The highway clip vid1 never warns. vid2 gives a
 caution and then a 1.2 s warning at TTC 2.5 s, as the car closes on a slower one. vid3, a suburban
 street with parked cars and a queue ahead, stays clear.
 
@@ -285,13 +342,14 @@ now 3.1 (1.7 under 20 m).
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of cars:
   0.3–1.2 m). Pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car they
-  are not, as a car's own lower edge carries the same label.
+  are not, as a car's own lower edge carries the same label. Partly hidden cars and people are the
+  largest cause of false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 64%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
   (drive 0019 above).
-- **Trajectories** in the bird's-eye view assume constant velocity and do not compensate for the
-  camera car's own motion.
+- **Predicted trajectories** assume constant velocity and do not compensate for the camera car's own
+  motion.
 
 ## Reproducing
 
@@ -303,11 +361,13 @@ redistributed, so they are not in this repository.
 | [Cityscapes](https://www.cityscapes-dataset.com/downloads/) | `gtFine_trainvaltest.zip`, `leftImg8bit_trainvaltest.zip` | `data/cityscapes/` | `evaluate.py` |
 | Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py` |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
-| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB, no images) | `data/kitti/tracking/training/{label_02,calib}/` | `evaluate_kitti_ttc.py` |
+| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for the second script | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py` |
 
 Each script writes a Markdown and a JSON file to `results/`, and most accept `--limit N` for a
 quick check. The distance and time-to-collision evaluations take about a minute each on an Apple
-M3 Pro, the interval calibration about 10, and the segmentation benchmark about 25.
+M3 Pro, the interval calibration about 10, and the segmentation benchmark about 25. The warning test
+with the detector takes about an hour the first time. It saves the networks' output, so scoring it
+again takes under a minute.
 
 The geometry is also unit-tested against synthetic projections
 ([`test_geometry.py`](../tests/test_geometry.py), [`test_kitti.py`](../tests/test_kitti.py)): exact

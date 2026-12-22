@@ -64,13 +64,13 @@ class TrackLabel:
     obj: KittiObject
 
 
-def parse_tracking_labels(path) -> list[TrackLabel]:
-    """All labelled objects of a sequence (DontCare and Misc left out)."""
+def parse_tracking_labels(path, types=tuple(TRACKING_TO_PIPELINE)) -> list[TrackLabel]:
+    """All labelled objects of a sequence (DontCare and Misc left out by default)."""
     out = []
     with open(path) as fh:
         for line in fh:
             p = line.split()
-            if len(p) < 17 or p[2] not in TRACKING_TO_PIPELINE:
+            if len(p) < 17 or p[2] not in types:
                 continue
             out.append(TrackLabel(int(p[0]), int(p[1]), KittiObject(
                 type=p[2], truncated=float(p[3]), occluded=int(float(p[4])), alpha=float(p[5]),
@@ -114,6 +114,20 @@ def model_box(box, crop: CropGeometry, min_frac=0.5):
     x1, y1, x2, y2 = to_model_box(box, crop)
     w, h = crop.crop_w * crop.scale, crop.crop_h * crop.scale
     return [max(0.0, x1), max(0.0, y1), min(w - 0.5, x2), min(h - 0.5, y2)]
+
+
+def scored_box(obj: KittiObject, crop: CropGeometry):
+    """Model-frame box of an object that counts in the evaluations: at most
+    partly occluded, tall enough, and at least half inside the crop; else None."""
+    if obj.occluded > MAX_OCCLUDED or obj.height_px < MIN_HEIGHT_PX:
+        return None
+    return model_box(obj.box, crop)
+
+
+def ttc_if_in_path(g):
+    """Ground-truth TTC of an object in the ego lane and in range, else None."""
+    in_lane = abs(g['x']) < IN_PATH_HALF_WIDTH_M and 0.0 < g['z_near'] < MAX_RANGE_M
+    return g['ttc'] if in_lane else None
 
 
 def sequence_image_sizes(root, seqs, default=DEFAULT_IMAGE_SIZE) -> dict:
@@ -263,9 +277,7 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
         dets, gt_ttc_in_path = [], []
         for lab in by_frame.get(f, []):
             o = lab.obj
-            if o.occluded > MAX_OCCLUDED or o.height_px < MIN_HEIGHT_PX:
-                continue
-            box = model_box(o.box, crop)
+            box = scored_box(o, crop)
             if box is None:
                 continue
             if noisy:
@@ -276,10 +288,9 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
             cls = TRACKING_TO_PIPELINE[o.type]
             dets.append({'box': box, 'class_name': cls, 'class_id': PIPELINE_CLASS_ID[cls],
                          'confidence': 1.0, 'gt_id': lab.track_id, 'gt_frame': f, 'gt_type': o.type})
-            g = motion[f, lab.track_id]
-            if (g['ttc'] is not None and abs(g['x']) < IN_PATH_HALF_WIDTH_M
-                    and 0.0 < g['z_near'] < MAX_RANGE_M):
-                gt_ttc_in_path.append(g['ttc'])
+            t = ttc_if_in_path(motion[f, lab.track_id])
+            if t is not None:
+                gt_ttc_in_path.append(t)
         if hor is not None:                      # as the engine: every confident box votes
             h_old, v_old = cam.height_m, cam.horizon_v
             cam.horizon_v = hor.update(dets)

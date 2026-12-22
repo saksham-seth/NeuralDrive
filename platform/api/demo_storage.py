@@ -102,7 +102,8 @@ def get_history(limit: int = 30) -> list[dict]:
                 'Duration'   : f"{v.duration_s:.1f}s" if v.duration_s else "—",
                 'Warning'    : f"{100 * warn_share:.0f}% of frames" if warn_share is not None else "—",
                 'Events'     : ev_count or 0,
-                'Analyzed'   : (v.processed_at.strftime('%b %d %H:%M')
+                # stored as UTC without a zone; shown in local time
+                'Analyzed'   : (v.processed_at.replace(tzinfo=timezone.utc).astimezone().strftime('%b %d %H:%M')
                                if v.processed_at else "—"),
             })
 

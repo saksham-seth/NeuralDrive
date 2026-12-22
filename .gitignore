@@ -4,6 +4,7 @@ __pycache__/
 # Local secrets and runtime state (never commit)
 .env
 *.db
+*.db.old-schema
 *.db-shm
 *.db-wal
 uploads/

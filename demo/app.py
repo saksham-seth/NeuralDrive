@@ -1,19 +1,22 @@
 """
-Gradio demo: upload a dashcam clip or pick a sample, get the annotated video.
+The demo: pick a sample or upload a dashcam clip and watch the warning work.
 
     python demo/app.py          # http://localhost:7860
 
-On a Hugging Face Space (SPACE_ID is set there) the page is public, so it
-stores nothing about a visitor's clip and has no History or Analytics tab.
-There the GPU is ZeroGPU: only the function marked @gpu has one, and it runs in
-a process of its own.
+The page (demo/web) is plain HTML and JavaScript. It gets a video and, for every
+analysed frame, the numbers the pipeline measured, and draws the rest itself.
+Gradio's server runs the queue and the uploads.
+
+On a Hugging Face Space (SPACE_ID is set there) the page is public, so nothing
+about a visitor's clip is stored. There the GPU is ZeroGPU: only the function
+marked @gpu has one, and it runs in a process of its own.
 """
 import os
 import sys
 import tempfile
 import threading
 import time
-from functools import partial
+import uuid
 
 ZERO_GPU = bool(os.environ.get('SPACES_ZERO_GPU'))
 if ZERO_GPU:
@@ -31,72 +34,47 @@ except ImportError:
         return lambda fn: fn
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _ROOT)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 import cv2
 import torch
-import pandas as pd
 import gradio as gr
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from gradio.utils import get_upload_folder
 
+from demo.files import forget_old, uploaded_path
 from inference.engine import DriveEngine
-from inference.fcw    import warning_episodes
-from inference.video  import MAX_FRAMES, iter_video, sampling, write_video
+from inference.video import MAX_FRAMES, iter_video, sampling
+from visualization.web import ClipPacker, clip_info, preview_jpeg, source_size, write_clip_video
 
 PUBLIC = bool(os.environ.get('SPACE_ID'))
 if ZERO_GPU:
     cv2.setNumThreads(0)             # OpenCV has its own pool
 
-if not PUBLIC:
-    # History/Analytics tabs reuse the platform's storage layer (platform/api)
-    sys.path.insert(1, os.path.join(_ROOT, 'platform'))
-    from api.demo_db      import init_demo_db
-    from api.demo_storage import save_analysis, get_history, get_video_events, get_analytics
-
-# ── Config ────────────────────────────────────────────────────────────────────
-
-CHECKPOINT = os.environ.get('MODEL_PATH', 'checkpoints/best_model.pt')
-DEVICE     = os.environ.get('NEURALDRIVE_DEVICE') or (
-             'mps'  if torch.backends.mps.is_available() else
-             'cuda' if torch.cuda.is_available()         else 'cpu')
+DEVICE = os.environ.get('NEURALDRIVE_DEVICE') or ('mps' if torch.backends.mps.is_available() else
+                                                  'cuda' if torch.cuda.is_available() else 'cpu')
 # Frames analysed per upload, at ~10 Hz from the start. A CPU takes ~2 s a
 # frame (M3 Pro), so it gets 6 s of video.
 LIVE_FRAMES = int(os.environ.get('NEURALDRIVE_MAX_FRAMES', MAX_FRAMES if DEVICE != 'cpu' else 60))
 # ZeroGPU: the longest one analysis may ask the GPU for
 GPU_SECONDS = int(os.environ.get('NEURALDRIVE_GPU_SECONDS', 60))
+KEEP_RESULTS_S = 3600                # finished videos are deleted after this long
+MAX_UPLOAD = '200mb'
 
-# Results for the clips in demo/sample_clips, from scripts/precompute_demos.py --force
-SAMPLES = [
-    ('vid2', 'Closing on a slower car',
-     'The car closes on a slower one: a caution first, then a warning at 2.5 s to collision.'),
-    ('vid3', 'Suburban street', 'Parked cars on both sides and a queue ahead. No warning.'),
-    ('vid1', 'Busy highway', 'Dense traffic, nothing closing fast ahead. No warning.'),
-]
-SAMPLE_NOTE = ('\n\n*This sample was analysed in advance. Its camera is unknown, so distances assume a '
-               '90° field of view and come without intervals.*')
-
-
-def _sample(name):
-    """The saved result of a sample: output video path, text."""
-    return f'demo/precomputed/{name}_output.mp4', next(text for n, _, text in SAMPLES if n == name) + SAMPLE_NOTE
-
-
-# ── Startup ───────────────────────────────────────────────────────────────────
-
-if not PUBLIC:
-    print("Initialising database...")
-    init_demo_db()
+WEB = os.path.join(ROOT, 'demo', 'web')
+SAMPLES = os.path.join(ROOT, 'demo', 'precomputed')    # from scripts/precompute_demos.py
+RESULTS = tempfile.mkdtemp(prefix='neuraldrive-')
 
 print(f"Loading NeuralDrive on {DEVICE}...")
-_engine = DriveEngine(checkpoint_path=CHECKPOINT, device=torch.device(DEVICE))
+_engine = DriveEngine(device=torch.device(DEVICE))
 # The engine holds per-video state (tracker, horizon, EMAs), so two clips must
-# never run through it at once. The Analyse button's concurrency_limit=1 makes
-# Gradio queue requests; this lock is the backstop if anything else calls in.
+# never run through it at once. concurrency_limit=1 below queues requests; this
+# lock is the backstop if anything else calls in.
 _engine_lock = threading.Lock()
 print("Ready.")
 
-
-# ── Core processing ───────────────────────────────────────────────────────────
 
 def _gpu_seconds(video_path, hfov_deg=None):
     """GPU time to ask for, with a margin: ~0.16 s per analysed frame there, plus
@@ -110,21 +88,37 @@ def _gpu_seconds(video_path, hfov_deg=None):
     return int(min(GPU_SECONDS, 12 + 0.2 * n + 0.003 * megapixels * n * stride))
 
 
+class _Watch:
+    """The engine, with each frame's result packed for the page as it passes."""
+
+    def __init__(self, engine):
+        self.engine, self.packer = engine, ClipPacker()
+
+    def reset(self, frame_dt):
+        self.engine.reset(frame_dt=frame_dt)
+
+    def process_frame(self, rgb):
+        result = self.engine.process_frame(rgb)
+        self.frame, self.image = self.packer.pack(result), preview_jpeg(rgb)
+        return result
+
+
 @gpu(duration=_gpu_seconds)
 def _analyse(video_path, hfov_deg):
-    """All the model work: yields ('progress', (done, total)) after each frame
-    and ('done', (results, source fps, stride)) at the end. On ZeroGPU this is
-    another process: it sees _engine as it was at startup, and only what it
-    yields comes back (a generator's return value is dropped)."""
+    """All the model work: yields ('frame', (done, total, packed frame, jpeg))
+    after each frame and ('done', (results, source fps, stride)) at the end. On
+    ZeroGPU this is another process: it sees _engine as it was at startup, and
+    only what it yields comes back (a generator's return value is dropped)."""
     _engine.set_hfov(hfov_deg)
-    steps = iter_video(video_path, _engine, max_frames=LIVE_FRAMES)
+    watch = _Watch(_engine)
+    steps = iter_video(video_path, watch, max_frames=LIVE_FRAMES)
     while True:
         try:
-            step = next(steps)
+            done, total = next(steps)
         except StopIteration as stop:
             yield 'done', stop.value
             return
-        yield 'progress', step
+        yield 'frame', (done, total, watch.frame, watch.image)
 
 
 def _readable(video_path):
@@ -135,284 +129,79 @@ def _readable(video_path):
     return ok
 
 
-def _warning_text(results, dt):
-    episodes = warning_episodes(results, dt)
-    if not episodes:
-        return "**No collision warning** in this clip."
-    lines = [f"**{len(episodes)} collision warning{'s' if len(episodes) > 1 else ''}:**"]
-    for e in episodes:
-        ttc = f", shortest time to collision {e['min_ttc_s']:.1f} s" if e['min_ttc_s'] is not None else ""
-        lines.append(f"- {e['start_s']:.1f} s to {e['end_s']:.1f} s{ttc}")
-    return "\n".join(lines)
+app = gr.Server(title='NeuralDrive')
 
 
-def process(video_path, hfov_deg=None, progress=gr.Progress()):
+@app.api(name='analyse', concurrency_limit=1)
+def analyse(video: gr.FileData, lens_deg: float | None = None) -> dict:
     """
-    Analyse a clip. hfov_deg: the camera's horizontal FOV if known; then
-    distances get calibrated 90% intervals (the collision warning works
-    without it). Yields once: output video path, summary text. (A generator so
-    that the video is deleted here once Gradio has copied it to its cache.)
+    Analyse an uploaded clip. lens_deg is the camera's horizontal field of view;
+    with it, distances are to scale and get 90% intervals. Yields each frame's
+    result, then the finished video's URL and all frames.
     """
-    if video_path is None:
-        yield None, "Upload a clip first."
+    path = uploaded_path(video, get_upload_folder())
+    if path is None:
+        yield {'error': 'The upload did not arrive. Try again.'}
         return
-
-    if not _readable(video_path):
-        yield None, "This file could not be read as a video."
-        return
-
-    progress(0.02, desc="Loading video...")
-    hfov = float(hfov_deg) if hfov_deg and hfov_deg > 0 else None
-    t0 = time.time()
-    with _engine_lock:
-        for kind, value in _analyse(video_path, hfov):
-            if kind == 'done':
-                results, src_fps, stride = value
-            else:
-                done, total = value
-                progress(0.05 + 0.72 * (done / max(total, 1)), desc=f"Analysing frame {done}/{total}...")
-    print(f"Analysed {len(results)} frames in {time.time() - t0:.0f} s", flush=True)
-
-    dt = stride / src_fps
-    text = _warning_text(results, dt)
-    if len(results) >= LIVE_FRAMES:
-        text += (f"\n\n*Only the first {len(results) * dt:.0f} s were analysed, at {1 / dt:.0f} frames "
-                 f"per second.*")
-    if hfov is None:
-        text += ("\n\n*Distances assume a 90° field of view. If your camera's is different they are off by "
-                 "a constant factor. The time to collision barely changes.*")
-    if not PUBLIC:
-        video_id, events = save_analysis(os.path.basename(video_path), video_path, results, src_fps, stride)
-        text += f"\n\n*Stored as clip #{video_id} with {len(events)} events: see the History tab.*"
-
-    progress(0.80, desc="Rendering output...")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "output.mp4")
-        write_video(video_path, results, stride, path)
-        yield path, text
-
-
-# ── History tab ───────────────────────────────────────────────────────────────
-
-def load_history():
-    rows = get_history(limit=30)
-    if not rows:
-        return pd.DataFrame(columns=['ID','Clip','Duration','Warning',
-                                     'Events','Analyzed'])
-    return pd.DataFrame(rows)
-
-
-def load_events_for_video(history_df: pd.DataFrame, evt: gr.SelectData):
-    """Called when a row in the history table is clicked."""
     try:
-        video_id = int(history_df.iloc[evt.index[0]]['ID'])
-        events   = get_video_events(video_id)
-        if not events:
-            return pd.DataFrame(columns=['Type','Severity','Start',
-                                         'End','Duration','Peak']), \
-                   "No events for this clip."
-        label = f"Events for clip #{video_id}"
-        return pd.DataFrame(events), label
-    except Exception as e:
-        return pd.DataFrame(), f"Error: {e}"
+        if not _readable(path):
+            yield {'error': 'That file could not be read as a video.'}
+            return
+        hfov = float(lens_deg) if lens_deg and 10 <= lens_deg <= 175 else None
+        size, frames, t0, info, total = source_size(path), [], time.time(), None, 0
+        with _engine_lock:
+            for kind, value in _analyse(path, hfov):
+                if kind == 'done':
+                    results, fps, stride = value
+                    continue
+                done, total, frame, image = value
+                frames.append(frame)
+                if info is None:
+                    cap_fps = cv2.VideoCapture(path).get(cv2.CAP_PROP_FPS) or 30.0
+                    info = clip_info(cap_fps, sampling(cap_fps, 0)[0], hfov or 90.0, hfov is not None, size)
+                yield {'done': done, 'total': total, 'frame': frame, 'image': image, 'clip': info}
+        print(f"Analysed {len(results)} frames in {time.time() - t0:.0f} s", flush=True)
 
-
-# ── Analytics tab ─────────────────────────────────────────────────────────────
-
-def load_analytics():
-    a = get_analytics()
-
-    # Stats markdown
-    total = a['total_clips']
-    if total == 0:
-        stats_md = "No clips analysed yet."
-        chart_df = pd.DataFrame({'Event Type': [], 'Count': []})
-        return stats_md, chart_df
-
-    stats_md = (
-        f"### Totals\n\n"
-        f"| Metric | Value |\n"
-        f"|--------|-------|\n"
-        f"| Clips analysed | **{total}** |\n"
-        f"| Total footage | **{a['total_duration_hours']} hrs** |\n"
-        f"| Frames with a collision warning | **{100 * a['warning_frame_share']:.1f}%** |\n"
-        f"| Total events detected | "
-        f"**{sum(a['events_by_type'].values())}** |"
-    )
-
-    # Events bar chart data
-    event_labels = {
-        'FCW_WARNING'     : 'Collision Warning',
-        'CLOSE_FOLLOWING' : 'Close Following',
-        'PEDESTRIAN_ALERT': 'Pedestrian Alert',
-    }
-    chart_data = [
-        {'Event Type': event_labels.get(k, k), 'Count': v}
-        for k, v in a['events_by_type'].items()
-    ]
-    chart_df = pd.DataFrame(chart_data) if chart_data else \
-               pd.DataFrame({'Event Type': ['No events yet'], 'Count': [0]})
-
-    return stats_md, chart_df
-
-
-# ── CSS ───────────────────────────────────────────────────────────────────────
-
-CSS = """
-.gradio-container { max-width: 1200px !important; margin: 0 auto !important; }
-.panel-key { font-size: .85rem; opacity: .75; }
-"""
-
-# ── Interface ─────────────────────────────────────────────────────────────────
-
-THEME = gr.themes.Default(primary_hue="blue", neutral_hue="slate")
-
-INTRO = """
-# NeuralDrive
-
-Collision warning from a single dashcam. It tracks the vehicles and people ahead, estimates their
-distance from the geometry of the road, and warns when the time to collision drops below 2.5 s.
-[Code, method and evaluation](https://github.com/saksham-seth/NeuralDrive)
-"""
-UPLOAD_NOTE = (f"Up to {LIVE_FRAMES / 10:.0f} s of a clip are analysed, from its start. "
-               "This is a research demo, not a safety device.")
-if PUBLIC:
-    UPLOAD_NOTE += (" Uploads share a free GPU with a daily limit per visitor; being logged in to Hugging "
-                    "Face raises it. The samples always work."
-                    "\n\nClips are processed on Hugging Face's servers. This app does not log or publish them, "
-                    "and deletes them after about an hour.")
-
-# delete_cache: every 10 min, remove uploads and results older than 1 h (samples are kept)
-with gr.Blocks(title="NeuralDrive", delete_cache=(600, 3600)) as demo:
-
-    gr.Markdown(INTRO)
-
-    with gr.Tabs():
-
-        # ──────────────────────────────────────────────────────────────────────
-        with gr.Tab("Analyse a clip"):
-            with gr.Row():
-                with gr.Column(scale=1, min_width=300):
-                    video_in = gr.Video(label="Dashcam clip", height=200, sources=["upload"])
-                    gr.Markdown("Or see a sample, analysed in advance:")
-                    with gr.Row():
-                        sample_btns = [(gr.Button(label, size="sm", min_width=130), name)
-                                       for name, label, _ in SAMPLES]
-                    fov_in   = gr.Number(
-                        label="Camera's horizontal field of view, in degrees",
-                        value=0, minimum=0, maximum=170,
-                        info="Optional, 0 if unknown. With it, distances are to scale and get 90% intervals.")
-                    run_btn  = gr.Button("Analyse", variant="primary")
-                    gr.Markdown(UPLOAD_NOTE, elem_classes=["panel-key"])
-
-                with gr.Column(scale=2):
-                    video_out = gr.Video(
-                        label="Result", autoplay=True, height=480, interactive=False,
-                        value=_sample(SAMPLES[0][0])[0])
-                    text_out = gr.Markdown(_sample(SAMPLES[0][0])[1])
-                    gr.Markdown(
-                        "**Top left:** the scene, with distances and the warning. "
-                        "**Top right:** bird's-eye view. "
-                        "**Bottom left:** relative depth (display only). "
-                        "**Bottom right:** where the segmentation is uncertain.",
-                        elem_classes=["panel-key"])
-
-            for btn, name in sample_btns:
-                btn.click(fn=partial(_sample, name), outputs=[video_out, text_out],
-                          queue=False, show_progress="hidden", api_visibility="private")
-
-            run_btn.click(
-                fn=process,
-                inputs=[video_in, fov_in],
-                outputs=[video_out, text_out],
-                concurrency_limit=1,   # one shared engine: queue, don't overlap
-            )
-
+        yield {'step': 'Writing the video'}
+        forget_old(RESULTS, KEEP_RESULTS_S)
+        name = f'{uuid.uuid4().hex}.mp4'
+        write_clip_video(path, results, stride, os.path.join(RESULTS, name))
         if not PUBLIC:
-            # ──────────────────────────────────────────────────────────────────────
-            with gr.Tab("History"):
-                gr.Markdown(
-                    "Every clip you analyse is stored here, on this machine. "
-                    "Click any row to see its safety events."
-                )
-
-                with gr.Row():
-                    refresh_hist = gr.Button("Refresh", size="sm", variant="secondary")
-
-                history_table = gr.DataFrame(
-                    value=load_history,
-                    label="Analysed clips",
-                    interactive=False,
-                    wrap=True,
-                )
-
-                with gr.Row():
-                    events_label = gr.Markdown("*Click a row above to see its events.*")
-
-                events_table = gr.DataFrame(
-                    label="Safety Events",
-                    interactive=False,
-                    visible=True,
-                )
-
-                # Wire up row click → events panel
-                history_table.select(
-                    fn=load_events_for_video,
-                    inputs=[history_table],
-                    outputs=[events_table, events_label],
-                )
-
-                refresh_hist.click(fn=load_history, outputs=[history_table])
-
-            # ──────────────────────────────────────────────────────────────────────
-            with gr.Tab("Statistics"):
-                gr.Markdown(
-                    "Totals over all analysed clips. Close following and pedestrian alerts are simple "
-                    "rules that have not been checked against ground truth."
-                )
-
-                with gr.Row():
-                    refresh_analytics = gr.Button("Refresh", size="sm",
-                                                  variant="secondary")
-
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        stats_md = gr.Markdown(value="Click **Refresh** to load statistics.")
-
-                    with gr.Column(scale=2):
-                        events_chart = gr.BarPlot(
-                            value=pd.DataFrame({'Event Type': [], 'Count': []}),
-                            x="Event Type",
-                            y="Count",
-                            title="Safety Events by Type",
-                            color="Event Type",
-                            y_lim=[0, None],
-                            height=300,
-                        )
-
-                refresh_analytics.click(
-                    fn=load_analytics,
-                    outputs=[stats_md, events_chart],
-                )
-
-                # Also load on tab open
-                demo.load(fn=load_analytics, outputs=[stats_md, events_chart])
-
-    # Auto-loop all video elements
-    demo.load(
-        None,
-        js="""() => {
-            const loop = () => {
-                document.querySelectorAll('video').forEach(v => {
-                    v.loop = true; v.muted = true;
-                });
-            };
-            loop();
-            setInterval(loop, 2000);
-        }""",
-    )
+            history.save(video.get('orig_name') or os.path.basename(path), path, results, fps, stride)
+        yield {'video': f'results/{name}', 'clip': info, 'frames': frames}
+    finally:
+        if PUBLIC:
+            os.remove(path)
 
 
-if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=7860, share=False, theme=THEME, css=CSS,
-                max_file_size="200mb")
+@app.get('/', include_in_schema=False)
+def page():
+    return FileResponse(os.path.join(WEB, 'index.html'), headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/setup', include_in_schema=False)
+def setup():
+    """What the page has to know about this server."""
+    return {'max_seconds': LIVE_FRAMES // 10, 'history': not PUBLIC}
+
+
+app.mount('/web', StaticFiles(directory=WEB))
+app.mount('/samples', StaticFiles(directory=SAMPLES))
+app.mount('/results', StaticFiles(directory=RESULTS))
+
+if not PUBLIC:
+    # Clips analysed on this machine are kept in a small database (platform/api)
+    from demo import history
+
+    @app.get('/history', include_in_schema=False)
+    def history_page():
+        return FileResponse(os.path.join(WEB, 'history.html'), headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/history/data', include_in_schema=False)
+    def history_data():
+        return history.data()
+
+
+if __name__ == '__main__':
+    app.launch(server_name='0.0.0.0', server_port=int(os.environ.get('PORT', 7860)), max_file_size=MAX_UPLOAD,
+               show_error=True)

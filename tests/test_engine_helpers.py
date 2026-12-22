@@ -20,18 +20,18 @@ def test_parked_car_is_not_called_danger():
     """Regression: a kerbside car at 6 m read '[DANGER]' next to 'LOW RISK'."""
     text = _summary([_car(3.2, 6.0)])
     assert 'DANGER' not in text
-    assert 'nothing in the ego lane' in text and text.endswith('CLEAR')
+    assert 'nothing in the ego lane' in text and text.endswith('Clear.')
 
 
 def test_summary_reports_the_warning_object_and_level():
     dets = [_car(3.2, 6.0, tid=1), _car(0.4, 18.0, ttc=3.6, tid=2), _car(-0.2, 40.0, tid=3)]
     text = _summary(dets)
-    assert 'car ahead at 18 m, TTC 3.6 s' in text and text.endswith('CAUTION')
+    assert 'car ahead at 18 m, TTC 3.6 s' in text and text.endswith('Caution.')
 
 
 def test_summary_shows_the_interval_when_there_is_one():
     text = _summary([_car(0.0, 12.0, ttc=2.0, interval=(10.4, 13.9))])
-    assert 'car ahead at 12 m (10-14), TTC 2.0 s' in text and text.endswith('WARNING')
+    assert 'car ahead at 12 m (10-14), TTC 2.0 s' in text and text.endswith('Warning.')
 
 
 def test_summary_says_when_the_range_is_only_a_bound():

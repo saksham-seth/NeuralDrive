@@ -10,7 +10,7 @@ batch-processing service, separate from the research code.
   engine's forward-collision warning is on, with the shortest TTC), plus `CLOSE_FOLLOWING` and
   `PEDESTRIAN_ALERT` windows from per-frame results. The last two are rule-based and unvalidated.
 
-The Gradio demo's History and Analytics tabs reuse the same models through a SQLite
+The demo's local History page reuses the same models through a SQLite
 database (`api/demo_db.py`, `api/demo_storage.py`).
 
 ## Run

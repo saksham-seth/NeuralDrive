@@ -1,6 +1,6 @@
 # Time to collision and the warning vs KITTI tracking ground truth
 
-Generated 2026-12-21 13:35 UTC by `scripts/evaluate_kitti_ttc.py`. 21 training sequences, 7987 frames at 10 Hz (13.3 min). Label boxes as detections (no detector); `noisy` adds box-edge noise at the level the filters assume. Ground-truth TTC = nearest-corner range / closing speed (line fit over 0.7 s), constant velocity, as the pipeline estimates it.
+Generated 2026-12-22 07:38 UTC by `scripts/evaluate_kitti_ttc.py`. 21 training sequences, 7987 frames at 10 Hz (13.3 min). Label boxes as detections (no detector); `noisy` adds box-edge noise at the level the filters assume. Ground-truth TTC = nearest-corner range / closing speed (line fit over 0.7 s), constant velocity, as the pipeline estimates it.
 
 ## Vehicles: TTC error by ground-truth TTC
 
@@ -8,28 +8,28 @@ Closing objects (ground truth closing faster than 0.5 m/s). `agreed` = the TTC t
 
 | Run | Cue | Objects | 0-2 s: avail / error / bias / ±25% | 2-4 s | 4-8 s |
 |---|---|---|---|---|---|
-| oracle | agreed | all | 89% / 10% / +7% / 72% (n=3425) | 75% / 14% / +13% / 65% (n=3499) | 47% / 17% / +11% / 60% (n=3132) |
-| oracle | range_rate | all | 95% / 17% / +5% / 64% (n=3425) | 85% / 24% / +10% / 51% (n=3499) | 69% / 34% / -4% / 36% (n=3132) |
+| oracle | agreed | all | 89% / 10% / +7% / 73% (n=3425) | 75% / 14% / +13% / 65% (n=3499) | 47% / 17% / +11% / 60% (n=3132) |
+| oracle | range_rate | all | 94% / 17% / +5% / 65% (n=3425) | 85% / 24% / +10% / 51% (n=3499) | 69% / 34% / -4% / 36% (n=3132) |
 | oracle | box_expansion | all | 90% / 4% / +1% / 92% (n=3425) | 80% / 5% / +2% / 92% (n=3499) | 53% / 8% / +1% / 87% (n=3132) |
 | oracle | agreed | in path | 97% / 14% / +1% / 73% (n=87) | 78% / 17% / +13% / 65% (n=225) | 47% / 15% / +1% / 73% (n=495) |
 | oracle noisy | agreed | all | 88% / 15% / +11% / 68% (n=3426) | 75% / 20% / +16% / 58% (n=3501) | 45% / 25% / +15% / 50% (n=3130) |
-| oracle noisy | range_rate | all | 95% / 19% / +5% / 62% (n=3426) | 85% / 26% / +8% / 48% (n=3501) | 68% / 38% / -4% / 32% (n=3130) |
+| oracle noisy | range_rate | all | 94% / 18% / +5% / 62% (n=3426) | 85% / 26% / +8% / 48% (n=3501) | 68% / 38% / -4% / 32% (n=3130) |
 | oracle noisy | box_expansion | all | 89% / 10% / +0% / 85% (n=3426) | 79% / 13% / +1% / 76% (n=3501) | 51% / 18% / -3% / 65% (n=3130) |
 | oracle noisy | agreed | in path | 97% / 14% / +7% / 73% (n=87) | 78% / 20% / +17% / 55% (n=225) | 47% / 20% / -0% / 59% (n=495) |
 | truefov_selfcal | agreed | all | 89% / 9% / +6% / 75% (n=3425) | 75% / 12% / +11% / 67% (n=3499) | 47% / 17% / +9% / 64% (n=3132) |
-| truefov_selfcal | range_rate | all | 94% / 17% / +3% / 65% (n=3425) | 84% / 23% / +6% / 53% (n=3499) | 69% / 33% / -5% / 41% (n=3132) |
+| truefov_selfcal | range_rate | all | 94% / 17% / +3% / 66% (n=3425) | 84% / 23% / +6% / 53% (n=3499) | 69% / 33% / -5% / 41% (n=3132) |
 | truefov_selfcal | box_expansion | all | 90% / 4% / +1% / 92% (n=3425) | 80% / 5% / +2% / 92% (n=3499) | 53% / 8% / +1% / 87% (n=3132) |
 | truefov_selfcal | agreed | in path | 97% / 14% / +1% / 70% (n=87) | 78% / 18% / +17% / 62% (n=225) | 47% / 16% / +1% / 69% (n=495) |
-| truefov_selfcal noisy | agreed | all | 88% / 14% / +9% / 72% (n=3426) | 74% / 18% / +13% / 61% (n=3501) | 44% / 25% / +14% / 49% (n=3130) |
-| truefov_selfcal noisy | range_rate | all | 94% / 19% / +1% / 62% (n=3426) | 84% / 25% / +3% / 51% (n=3501) | 67% / 36% / -7% / 34% (n=3130) |
+| truefov_selfcal noisy | agreed | all | 88% / 13% / +9% / 72% (n=3426) | 74% / 18% / +13% / 61% (n=3501) | 44% / 25% / +14% / 49% (n=3130) |
+| truefov_selfcal noisy | range_rate | all | 93% / 19% / +2% / 63% (n=3426) | 84% / 25% / +3% / 51% (n=3501) | 67% / 36% / -7% / 34% (n=3130) |
 | truefov_selfcal noisy | box_expansion | all | 89% / 10% / +0% / 85% (n=3426) | 79% / 13% / +1% / 76% (n=3501) | 51% / 18% / -3% / 65% (n=3130) |
 | truefov_selfcal noisy | agreed | in path | 97% / 14% / +6% / 71% (n=87) | 78% / 21% / +18% / 55% (n=225) | 46% / 23% / -0% / 53% (n=495) |
-| prior_selfcal | agreed | all | 89% / 8% / +5% / 77% (n=3425) | 75% / 12% / +10% / 69% (n=3499) | 47% / 16% / +9% / 65% (n=3132) |
+| prior_selfcal | agreed | all | 89% / 8% / +6% / 77% (n=3425) | 75% / 12% / +10% / 69% (n=3499) | 47% / 16% / +9% / 65% (n=3132) |
 | prior_selfcal | range_rate | all | 94% / 16% / +2% / 67% (n=3425) | 85% / 23% / +4% / 55% (n=3499) | 69% / 32% / -6% / 42% (n=3132) |
 | prior_selfcal | box_expansion | all | 90% / 4% / +1% / 92% (n=3425) | 80% / 5% / +2% / 92% (n=3499) | 53% / 8% / +1% / 87% (n=3132) |
 | prior_selfcal | agreed | in path | 97% / 14% / +1% / 70% (n=87) | 78% / 18% / +16% / 62% (n=225) | 46% / 15% / +1% / 72% (n=495) |
 | prior_selfcal noisy | agreed | all | 88% / 13% / +9% / 73% (n=3426) | 74% / 18% / +13% / 61% (n=3501) | 44% / 25% / +14% / 50% (n=3130) |
-| prior_selfcal noisy | range_rate | all | 94% / 18% / +1% / 63% (n=3426) | 84% / 25% / +1% / 50% (n=3501) | 67% / 36% / -8% / 35% (n=3130) |
+| prior_selfcal noisy | range_rate | all | 93% / 18% / +1% / 64% (n=3426) | 84% / 25% / +1% / 50% (n=3501) | 67% / 36% / -8% / 35% (n=3130) |
 | prior_selfcal noisy | box_expansion | all | 89% / 10% / +0% / 85% (n=3426) | 79% / 13% / +1% / 76% (n=3501) | 51% / 18% / -3% / 65% (n=3130) |
 | prior_selfcal noisy | agreed | in path | 97% / 14% / +6% / 73% (n=87) | 78% / 22% / +18% / 54% (n=225) | 46% / 22% / -1% / 55% (n=495) |
 
@@ -48,12 +48,12 @@ Closing-speed error (median |v - v_GT|, m/s) by ground-truth range; share with a
 
 | Run | 0-10 m | 10-20 m | 20-40 m | 40+ m |
 |---|---|---|---|---|
-| oracle | 0.79 (95%) | 0.96 (96%) | 1.52 (97%) | 3.67 (94%) |
-| oracle noisy | 0.93 (95%) | 1.05 (96%) | 1.58 (97%) | 3.75 (94%) |
-| truefov_selfcal | 0.81 (95%) | 0.85 (96%) | 1.40 (97%) | 3.41 (94%) |
-| truefov_selfcal noisy | 1.00 (95%) | 0.95 (96%) | 1.49 (97%) | 3.69 (94%) |
-| prior_selfcal | 1.12 (95%) | 1.01 (96%) | 1.43 (97%) | 3.29 (94%) |
-| prior_selfcal noisy | 1.17 (95%) | 1.13 (96%) | 1.50 (97%) | 3.48 (94%) |
+| oracle | 0.71 (90%) | 0.96 (96%) | 1.52 (97%) | 3.67 (94%) |
+| oracle noisy | 0.89 (92%) | 1.05 (96%) | 1.58 (97%) | 3.75 (94%) |
+| truefov_selfcal | 0.75 (90%) | 0.85 (96%) | 1.40 (97%) | 3.41 (94%) |
+| truefov_selfcal noisy | 0.97 (92%) | 0.95 (96%) | 1.49 (97%) | 3.69 (94%) |
+| prior_selfcal | 1.05 (91%) | 1.01 (96%) | 1.43 (97%) | 3.29 (94%) |
+| prior_selfcal noisy | 1.17 (92%) | 1.13 (96%) | 1.50 (97%) | 3.48 (94%) |
 
 ## Pedestrians and cyclists: TTC error by ground-truth TTC
 
@@ -122,7 +122,7 @@ Rule `agreed` is the shipped one; `range_rate_only` and `box_expansion_only` dri
 | truefov_selfcal | range_rate_only | 26 | 24 (92%) | -0.5 s | 35 | 17 | 9 | 9 | 40.6 |
 | truefov_selfcal | box_expansion_only | 26 | 23 (88%) | -0.5 s | 22 | 15 | 3 | 4 | 18.0 |
 | truefov_selfcal noisy | agreed | 26 | 23 (88%) | -0.5 s | 32 | 16 | 5 | 11 | 49.6 |
-| truefov_selfcal noisy | range_rate_only | 26 | 24 (92%) | -0.5 s | 48 | 17 | 12 | 19 | 85.6 |
+| truefov_selfcal noisy | range_rate_only | 26 | 24 (92%) | -0.5 s | 47 | 17 | 12 | 18 | 81.1 |
 | truefov_selfcal noisy | box_expansion_only | 26 | 23 (88%) | -0.5 s | 35 | 15 | 6 | 14 | 63.1 |
 | prior_selfcal | agreed | 26 | 23 (88%) | -0.1 s | 20 | 15 | 2 | 3 | 13.5 |
 | prior_selfcal noisy | agreed | 26 | 23 (88%) | -0.5 s | 34 | 16 | 4 | 14 | 63.1 |

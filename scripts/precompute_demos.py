@@ -1,47 +1,57 @@
-import argparse, os, sys
-os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
+"""
+Analyse the demo's sample clips and save what its page plays
+(demo/precomputed/<name>.mp4, .json and a .jpg thumbnail).
+
+    python scripts/precompute_demos.py --force            # after any pipeline change, ~2 min
+    python scripts/precompute_demos.py --dashboard out/   # the 2x2 dashboard videos instead
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import torch
-from inference.engine       import DriveEngine
-from inference.video        import process_video, write_video
+from inference.engine import DriveEngine
+from inference.video import process_video, write_video
+from visualization.web import ClipPacker, clip_info, source_size, write_clip_video
 
-CHECKPOINT    = 'checkpoints/best_model.pt'
-SAMPLE_CLIPS  = [
-    'demo/sample_clips/vid1.mp4',
-    'demo/sample_clips/vid2.mp4',
-    'demo/sample_clips/vid3.mp4',
-]
-OUTPUT_DIR    = 'demo/precomputed'
+CLIPS = {'vid1': 2.0, 'vid2': 6.0, 'vid3': 9.0}       # name -> time of the thumbnail, s
+OUT = 'demo/precomputed'
 
-_ap = argparse.ArgumentParser(description='Render the demo clips through the full pipeline.')
-_ap.add_argument('--force', action='store_true',
-                 help='overwrite existing outputs (needed after any pipeline change)')
-ARGS = _ap.parse_args()
-os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-DEVICE = ('mps'  if torch.backends.mps.is_available() else
-           'cuda' if torch.cuda.is_available()         else 'cpu')
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--force', action='store_true', help='overwrite existing results')
+    ap.add_argument('--clips', nargs='+', default=list(CLIPS), choices=list(CLIPS))
+    ap.add_argument('--dashboard', metavar='DIR', help='write 2x2 dashboard videos to this folder instead')
+    args = ap.parse_args()
 
-print(f'Loading engine on {DEVICE}...')
-engine = DriveEngine(checkpoint_path=CHECKPOINT, device=torch.device(DEVICE))
+    engine = DriveEngine()
+    os.makedirs(args.dashboard or OUT, exist_ok=True)
+    for name in args.clips:
+        clip = f'demo/sample_clips/{name}.mp4'
+        base = os.path.join(args.dashboard or OUT, name)
+        if os.path.exists(base + '.mp4') and not args.force:
+            print(f'{base}.mp4 exists, skipped (use --force)')
+            continue
+        results, fps, stride = process_video(clip, engine)
+        if args.dashboard:
+            write_video(clip, results, stride, base + '.mp4')
+            continue
+        write_clip_video(clip, results, stride, base + '.mp4')
+        packer = ClipPacker()
+        data = clip_info(fps, stride, engine.hfov_deg, engine.fov_known, source_size(clip))
+        data['frames'] = [packer.pack(r) for r in results]
+        with open(base + '.json', 'w') as f:
+            json.dump(data, f, separators=(',', ':'))
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(CLIPS[name]), '-i', base + '.mp4',
+                        '-frames:v', '1', '-vf', 'crop=1536:768:0:0,scale=960:480', '-q:v', '6', base + '.jpg'],
+                       check=True)
+        print(f'{base}: {len(results)} frames, {os.path.getsize(base + ".mp4") / 1e6:.1f} MB video, '
+              f'{os.path.getsize(base + ".json") / 1e3:.0f} KB data')
 
-for clip_path in SAMPLE_CLIPS:
-    if not os.path.exists(clip_path):
-        print(f'SKIP (not found): {clip_path}')
-        continue
 
-    name       = os.path.splitext(os.path.basename(clip_path))[0]
-    out_path   = os.path.join(OUTPUT_DIR, f'{name}_output.mp4')
-
-    if os.path.exists(out_path) and not ARGS.force:
-        print(f'Already exists, skipping (use --force): {out_path}')
-        continue
-
-    print(f'\nProcessing: {clip_path}')
-    results, src_fps, stride = process_video(clip_path, engine)
-    write_video(clip_path, results, stride, out_path)
-    print(f'Saved: {out_path}')
-
-print('\nDone. All sample clips pre-computed.')
-print('Run python demo/app.py — sample clips now load instantly.')
+if __name__ == '__main__':
+    main()

@@ -11,9 +11,9 @@ against ground truth on public driving datasets.
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-![A car closes on a slower one on a highway; the system shows a caution, then a warning with a red border](docs/assets/warning_vid2.gif)
+[![The demo: footage with the lane and distances drawn in, the same road in 3D, and a sign that turns from green to yellow to red](docs/assets/demo.gif)](https://huggingface.co/spaces/saksham-seth/neuraldrive)
 
-*Closing on a slower car: a caution first, then a warning (red border) at 2.5 s to collision.*
+*Closing on a slower car: caution under 4 s to collision, warning at 2.5 s.*
 
 ## Results
 
@@ -22,18 +22,20 @@ against ground truth on public driving datasets.
 | **Distance to vehicles** | 7.6% / 7.3% / 12.4% / 17.5% median error at 0–10 / 10–20 / 20–40 / 40+ m | Cityscapes 3D, 1,470 vehicles (95% detected) | from the detector |
 | | 4.4% / 5.8% / 8.2% / 15.2% at the same distances | KITTI, 13,749 vehicles | labelled |
 | **90% distance intervals** | contain the true distance 90.9% of the time | Cityscapes 3D, three cities not used for calibration | from the detector |
-| **Time to collision** | 9% / 12% / 17% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | labelled |
-| | 14% / 18% / 16% for vehicles in the lane | same | labelled |
-| **Collision warning** | catches 23 of 26 events, with 5 false warnings in 13.3 minutes (11 with detector-like box noise) | KITTI tracking | labelled |
+| **Time to collision** | 11% / 17% / 20% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | from the detector |
+| | 17% / 27% / 14% for vehicles in the lane | same | from the detector |
+| | 9% / 12% / 17% for all closing vehicles | same | labelled |
+| **Collision warning** | catches 23 of 26 events, with 22 false warnings in 13.3 minutes | KITTI tracking | from the detector |
+| | catches the same number, with 5 false warnings | same | labelled |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
 Two things to know when reading these numbers:
 
 - **Distances assume the camera's field of view is known.** Its height and horizon are estimated
   from the traffic in the video. Guessing the field of view barely changes time to collision.
-- **Time to collision and the warning were tested on KITTI's labelled boxes.** They measure the
-  geometry, tracking and warning logic. The full system, detector included, has been tested for
-  distance but not yet for the warning.
+- **"From the detector" is the whole system**, running on images as it does in the demo. "Labelled"
+  swaps the detector for the dataset's own boxes, which shows how much of the error comes from the
+  geometry, tracking and warning logic alone.
 
 Protocols, full tables and ablations are in **[docs/EVALUATION.md](docs/EVALUATION.md)**.
 
@@ -70,10 +72,14 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
 - **Intervals calibrated on one camera fail on another.** Calibrated on KITTI alone, the 90%
   intervals covered only 82% of vehicles on Cityscapes. Calibrating on both cameras, and keeping
   the wider of the two results, brought that to 90.9%.
-- **Box growth beats distance for time to collision.** Its median error is 4–5% below 4 s, against
-  17–23% for distance over closing speed. Requiring both cues still pays off: with detector-like
-  noise, false warnings fall to 11, from 19 with distance alone and 14 with box growth alone, and it
+- **Box growth beats distance for time to collision.** On labelled boxes its median error is 4–5%
+  below 4 s, against 17–23% for distance over closing speed. Requiring both cues still pays off: with detector-like
+  noise, false warnings fall to 11, from 18 with distance alone and 14 with box growth alone, and it
   catches 23 of the 26 events against 24 and 23.
+- **The real detector adds false warnings.** It catches as many events as the labelled boxes do, but
+  false warnings go from 5 to 22. Judging by the frame where each one starts, eight are cars or
+  people mostly hidden behind something else, and three are not road users at all (a garage wall, a
+  road-works beacon and café chairs).
 - **Hidden wheels break the geometry.** When a wall or hedge hides a car's wheels, its box ends too
   high and the car reads too far away. These are 2.2% of vehicles, with a median error of 25%
   against 11% for the rest. Segmentation now flags them, and the tracker ignores their distance.
@@ -88,10 +94,10 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
 |---|---|
 | D-FINE-M (detection) | Road-plane distance, online self-calibration, contact-point correction |
 | SegFormer-B2 (segmentation) | Tracker with Kalman filters on position and box size (association follows ByteTrack) |
-| MiDaS-small (depth panel, display only) | Two-cue time to collision and the warning logic |
+| MiDaS-small (depth view, display only) | Two-cue time to collision and the warning logic |
 | | Conformal distance intervals |
 | | Evaluation on Cityscapes, Cityscapes 3D, KITTI and KITTI tracking |
-| | Web demo, and a FastAPI + Celery + Postgres [batch service](platform/README.md) |
+| | Web demo (canvas drawing and 3D view in plain JavaScript), and a FastAPI + Celery + Postgres [batch service](platform/README.md) |
 
 A custom EfficientNet-B3 + FPN network was also trained here on Cityscapes, jointly for
 segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained detector scored
@@ -99,10 +105,10 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 
 ## Limitations
 
-- **The warning has not been tested with the real detector**, and KITTI contains no actual
-  near-collisions. Its 26 events are moments in normal traffic when something in the lane is within
-  2.5 s at constant speed.
-- **False warnings are too frequent for a product.** Five in 13.3 minutes is about 22 an hour.
+- **False warnings are far too frequent for a product.** 22 in 13.3 minutes is about 100 an hour, and
+  about half of the warnings shown are false.
+- **KITTI contains no actual near-collisions.** Its 26 events are moments in normal traffic when
+  something in the lane is within 2.5 s at constant speed.
 - **Without the field of view, distances are only relative.** The default guess of 90° reads 13%
   short on KITTI and 55% short on Cityscapes, so the demo hides the intervals until it is given.
 - **Intervals can fall short on a new camera.** Coverage ranged from 74% to 97% across held-out
@@ -124,13 +130,13 @@ pip install -e ".[demo]"
 python demo/app.py          # http://localhost:7860
 ```
 
-The app opens with three analysed samples and accepts your own video. Pretrained weights download on the
-first run. The output shows the scene with distances, a bird's-eye view, relative depth and
-segmentation uncertainty:
+Pretrained weights download on the first run. Drag the divider to compare the footage with the
+segmentation, depth or uncertainty, point at a car for its distance and speed, and drag the 3D road to
+look around:
 
-![Output on a suburban street: tracked cars with distances, bird's-eye view, depth, and segmentation uncertainty](docs/assets/dashboard.jpg)
+![A suburban street in the demo, with half the footage replaced by its segmentation](docs/assets/demo.jpg)
 
-*Distances in these clips use the default 90° field of view, as the camera is unknown.*
+*The sample clips come without camera data, so their distances assume a 90° field of view.*
 
 From Python:
 
@@ -154,7 +160,8 @@ Every accuracy figure above comes from a script in [`scripts/`](scripts) whose o
 python scripts/evaluate_cityscapes3d.py       # distance, end to end
 python scripts/evaluate_kitti.py              # distance, KITTI
 python scripts/calibrate_range_intervals.py   # distance intervals
-python scripts/evaluate_kitti_ttc.py          # time to collision and warning
+python scripts/evaluate_kitti_ttc.py          # time to collision and warning, labelled boxes
+python scripts/evaluate_kitti_fcw.py          # the same with the detector
 python scripts/evaluate.py                    # detection and segmentation
 ```
 

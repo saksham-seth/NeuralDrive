@@ -39,17 +39,17 @@ MAIN = [
      ['sample clips: filter consistency (no ground truth)']),
     ('Time to collision, measured twice', ['range / closing speed, and box expansion;',
                                            'the later of the two, only when both agree'],
-     ['KITTI tracking, labelled boxes: 9 / 12 / 17% median',
+     ['KITTI tracking, detector boxes: 11 / 17 / 20% median',
       'error at true TTC 0-2 / 2-4 / 4-8 s']),
     ('Forward-collision warning', ['an object in the lane: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking, labelled boxes: 23 of 26 episodes,',
-      '5 false in 13.3 min (11 with box noise)']),
+     ['KITTI tracking, detector boxes: 23 of 26 events, 22 false',
+      'in 13.3 min (5 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines
 SIDE = [
-    (0, 0, 'MiDaS-small', ['relative depth for the depth', 'panel; never used for distance'], []),
-    (1, 0, 'SegFormer-B2', ['overlay and entropy panel; finds boxes', 'whose wheels are hidden (no range used)'],
+    (0, 0, 'MiDaS-small', ['relative depth for the depth', 'view; never used for distance'], []),
+    (1, 0, 'SegFormer-B2', ['segmentation and uncertainty views; finds', 'boxes whose wheels are hidden'],
      ['Cityscapes val: 64.2 mIoU']),
     (2, 2, 'Distance intervals (90%)', ['split conformal on two cameras;', 'shown when the FOV is known'],
      ['coverage 90.9% / 95.9% (new cities /', 'new drives, cameras seen before)']),
@@ -121,8 +121,8 @@ def main():
         end = (SX, side_top - h / 2)
         arrow(ax, start, end, LINE, ls='--')
 
-    ax.text(MX, 0.32, 'Output: a 2 x 2 dashboard video (scene with boxes and ranges, bird\'s-eye view, '
-            'depth, entropy).', fontsize=TEXT_PT, color=MUTED, va='center')
+    ax.text(MX, 0.32, 'Output: tracks, distances, times to collision and the warning level for every frame.',
+            fontsize=TEXT_PT, color=MUTED, va='center')
     os.makedirs(OUT, exist_ok=True)
     for ext in ('svg', 'png'):
         fig.savefig(os.path.join(OUT, f'architecture.{ext}'), facecolor='white')

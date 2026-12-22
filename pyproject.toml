@@ -27,10 +27,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Gradio demo (demo/app.py) with its SQLite history
+# Web demo (demo/app.py) with its SQLite history
 demo = [
-    "gradio>=6.0,<7",
-    "pandas>=2.2",
+    "gradio>=6.20,<7",
     "sqlalchemy>=2.0.30",
 ]
 # FastAPI + Celery + Postgres service (platform/, not part of the installed package)

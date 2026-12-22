@@ -62,7 +62,7 @@ def make_combined_frame(result):
         fcw            = result['fcw'],
     )
     cam = _fit_panel(cam)
-    _add_panel_label(cam, "SCENE  ·  SEG  ·  DETECTION")
+    _add_panel_label(cam, "Camera")
 
     # ── BEV panel ────────────────────────────────────────────────────────
     bev = result["bev_rgb"]
@@ -77,20 +77,17 @@ def make_combined_frame(result):
     canvas[y:y+BEV_SIZE, x:x+BEV_SIZE] = bev
     bev = canvas
 
-    _add_panel_label(bev, "BIRD'S EYE VIEW")
+    _add_panel_label(bev, "Bird's-eye view")
 
     # ── Depth panel ──────────────────────────────────────────────────────
     dep = render_depth_frame(result['depth'])
     dep = _fit_panel(dep)
-    _add_panel_label(dep, "DEPTH  ·  WARM=CLOSE  COOL=FAR")
+    _add_panel_label(dep, "Depth")
 
     # ── Uncertainty panel ────────────────────────────────────────────────
     unc = render_uncertainty_frame(result['uncertainty'])
     unc = _fit_panel(unc, UNC_W, UNC_H)
-    unc_label = ("SEGMENTATION ENTROPY  ·  SEGFORMER"
-                 if result.get('uncertainty_source', 'segformer_entropy') == 'segformer_entropy'
-                 else "MC-DROPOUT  ·  CUSTOM MODEL (ABLATION)")
-    _add_panel_label(unc, unc_label)
+    _add_panel_label(unc, "Uncertainty")
 
     # ── Assemble 2x2 grid ────────────────────────────────────────────────
     top = np.hstack([cam, bev])

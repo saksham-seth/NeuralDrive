@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History, NeuralDrive</title>
+<link rel="icon" href="web/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..800&display=swap">
+<link rel="stylesheet" href="web/style.css">
+</head>
+<body>
+<header>
+  <h1>NeuralDrive</h1>
+  <p>Clips analysed on this computer</p>
+  <nav><a href="./">Demo</a></nav>
+</header>
+<main class="history">
+  <table>
+    <thead><tr><th>Clip</th><th>Analysed</th><th>Length</th><th>Warning on</th><th>Events</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="note"></p>
+</main>
+<script type="module">
+  const { clips, total } = await (await fetch('history/data')).json(), rows = document.getElementById('rows');
+  for (const c of clips) {
+    const events = c.events.map(e => `${e.name} from ${e.start} to ${e.end}`).join('\n') || 'None';
+    rows.insertRow().append(...[c.name, c.when, c.length, c.warning, events].map(text => Object.assign(document.createElement('td'), { textContent: text })));
+  }
+  document.getElementById('note').textContent = !total ? 'Nothing here yet.' : total > clips.length ? `The latest ${clips.length} of ${total} clips.` : '';
+</script>
+</body>
+</html>

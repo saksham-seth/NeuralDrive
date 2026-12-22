@@ -291,6 +291,11 @@ class Track:
         self.scale_kf.update(det['box'])
         self._vote(det)
         self._update_range(det)
+        if self.range_kf is not None and self.range_kf.x[1] <= 0:
+            # Still in view, so not behind the camera: the filter ran away from
+            # measurements it took for outliers. Start again from this box.
+            self.range_kf = None
+            self._update_range(det)
         self.score = det.get('confidence', 1.0)
         self.hits += 1
         self.last_seen = frame_idx
@@ -415,6 +420,7 @@ class Tracker:
         d = dict(t.det)
         d['track_id'] = t.track_id
         d['box'] = [int(round(v)) for v in t.kf.box]
+        d['box_exact'] = [float(v) for v in t.kf.box]     # for drawing at a higher resolution
         d['class_name'] = t.class_name
         d['class_id'] = t.class_id
         d['velocity'], d['velocity_sigma'] = 0.0, None
