@@ -210,6 +210,6 @@ Tests run on every push: `pip install -e ".[demo,platform,dev]" && pytest`.
 
 ## License
 
-Code is under the [MIT license](LICENSE). SegFormer's weights are under NVIDIA's non-commercial
-license, and the datasets have their own terms. References are listed in
+Code is under the [MIT license](LICENSE). The pretrained weights keep their own: SegFormer's is NVIDIA's
+non-commercial license, D-FINE's is Apache 2.0 and MiDaS's is MIT. The datasets have their own terms. References are listed in
 [docs/EVALUATION.md](docs/EVALUATION.md#references).
