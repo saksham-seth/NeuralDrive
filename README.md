@@ -27,6 +27,7 @@ against ground truth on public driving datasets.
 | | 8% / 10% / 15% for all closing vehicles | same | labelled |
 | **Collision warning** | catches 11 of 12 events, with 15 false warnings in 13.3 minutes | KITTI tracking | from the detector |
 | | catches the same number, with 9 false warnings | same | labelled |
+| **Real crashes** | a small model on the tracker's output tells clips just before a crash from normal ones with 0.85 average precision (a guess: 0.50; the warning alone: 0.64) | Nexar, 1,344 dashcam clips, scored once | from the detector |
 | **Tracking** | cars 70.3 HOTA, 79.6 MOTA; pedestrians 48.3 HOTA, 41.7 MOTA | KITTI tracking, middle 2:1 of the image | from the detector |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
@@ -89,6 +90,11 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   below 4 s, against 15–19% for distance over closing speed. Requiring both cues still pays off:
   with detector-like noise, false warnings fall to 16, from 29 with distance alone and 19 with box
   growth alone, and all three catch 11 of the 12 events.
+- **Most real crashes do not look like the textbook case.** On Nexar's dashcam videos of crashes and close calls, the
+  warning was only somewhat better than a guess. In 39% of the events it missed, nothing was in the lane half a second before.
+  Weighing the tracker's measurements in a small model, trained on 1,500 other videos, raised the average precision from 0.64 to
+  0.85. Nexar's own video transformer, trained on the same videos, reports 0.86. The most used measurement is geometric: a
+  vehicle that grows without drifting sideways is on a collision course, whichever lane it is in.
 - **A car that crosses the lane is not on a collision course.** The first version of the warning, and the first
   version of its test, counted any object in the lane. In 14 of the 26 events this gave on KITTI, the
   object was only passing through. Taking its sideways speed into account leaves 12 events and cuts false
@@ -121,7 +127,8 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
 | SegFormer-B2 (segmentation) | Tracker with Kalman filters on position and box size |
 | MiDaS-small (depth view, display only) | Two-cue time to collision and the warning logic |
 | | Conformal distance intervals |
-| | Evaluation on Cityscapes, Cityscapes 3D, KITTI and KITTI tracking |
+| | Crash-risk model on the tracker's measurements |
+| | Evaluation on Cityscapes, Cityscapes 3D, KITTI, KITTI tracking and Nexar |
 | | Web demo (canvas drawing and 3D view in plain JavaScript), and a FastAPI + Celery + Postgres [batch service](platform/README.md) |
 
 A custom EfficientNet-B3 + FPN network was also trained here on Cityscapes, jointly for
@@ -132,8 +139,9 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 
 - **False warnings are far too frequent for a product.** 15 in 13.3 minutes is about 67 an hour, and
   over half of the warnings shown are false.
-- **KITTI contains no actual near-collisions.** Its 12 events are moments in normal traffic when
-  something in the lane is within 2.5 s at constant speed.
+- **The warning in the demo misses more than half of real crashes.** On the Nexar clips it was on before 39–49% of the events, and also in
+  22% of the normal clips. KITTI's 12 events are only moments in normal traffic. The crash-risk model catches more, but it was
+  tested on clips that are half crashes. It still raises false alarms in normal driving, so the demo does not use it.
 - **Without the field of view, distances are only relative.** The default guess of 90° reads 13%
   short on KITTI and 55% short on Cityscapes, so the demo hides the intervals until it is given.
 - **Intervals can fall short on a new camera.** Coverage ranged from 70% to 97% across held-out
@@ -142,7 +150,7 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
   braking and bumps shift them too.
 - **People are tracked much less reliably than cars.** About three in ten of the person boxes match no
   labelled pedestrian.
-- **It runs offline**, at about 0.22 s per frame on an Apple M3 Pro.
+- **It runs offline**, at about 0.23 s per frame for 1080p video on an Apple M3 Pro.
 
 ## Try it
 
@@ -191,6 +199,7 @@ python scripts/calibrate_range_intervals.py   # distance intervals
 python scripts/evaluate_kitti_ttc.py          # time to collision and warning, labelled boxes
 python scripts/evaluate_kitti_fcw.py          # the same with the detector
 python scripts/evaluate_kitti_tracking.py     # tracking (after the line above)
+python scripts/evaluate_nexar.py              # real crashes (after its --prepare steps)
 python scripts/evaluate.py                    # detection and segmentation
 ```
 

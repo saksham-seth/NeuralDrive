@@ -442,6 +442,75 @@ every new measurement as an outlier and carry on past the camera, giving warning
 It now restarts from the current box. This made the output sensible, but it barely changed the score:
 false warnings went from 23 to 22 with the field of view given, and from 22 to 23 with it guessed.
 
+### Real crashes and close calls
+
+KITTI has no collisions, so the warning was also tested on Nexar's [collision prediction
+dataset](https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction) ([Moura et al.
+2025](https://arxiv.org/abs/2503.03848)): dashcam videos saved when the car braked hard or sped up suddenly.
+Half end in a collision or a close call with another vehicle, half are normal driving. The 1,344 test clips
+are about 10 s long and stop 0.5, 1 or 1.5 s before the event. Each clip gets a score, and the result is the
+average precision (AP), averaged over the three times. A guess gets 0.50.
+
+The lenses and mounting positions are unknown and differ from video to video. The pipeline calibrates itself
+on each clip, with the default field of view.
+
+**The plan was fixed before any test clip was scored.** Changes are chosen on the 1,500 training videos
+only, the test clips are scored once, and both results are reported: the warning as it is, and the improved
+version.
+
+| Test clips, scored once | Mean AP | 95% interval | 0.5 s before | 1 s | 1.5 s | All clips together |
+|---|---|---|---|---|---|---|
+| The warning as it is | 0.643 | 0.60–0.68 | 0.663 | 0.637 | 0.629 | 0.645 |
+| Height of the tallest vehicle, alone | 0.702 | 0.66–0.75 | 0.744 | 0.688 | 0.674 | 0.704 |
+| **Crash-risk model on the tracker** | **0.851** | 0.82–0.88 | 0.879 | 0.846 | 0.828 | 0.854 |
+
+For comparison, the [BADAS paper](https://arxiv.org/abs/2510.14876) reports a single AP on the same clips:
+0.86 for BADAS-Open, a video transformer trained by Nexar on the same 1,500 videos, and 0.58 for an
+open-source rule-based collision warning. The last column is the closest match.
+
+**As it is, the warning is not far above a guess.** On the training videos it came on in the last 3 s before
+44% of the events, measured 0.5 s before them, but also in 19% of the normal clips. Of the events it missed,
+39% had nothing in the lane at that point, in 42% something was in the lane but not clearly closing, and in
+19% the time to collision was still above 2.5 s. The rule looks for a car ahead that gets closer. Many
+crashes start from the side, at junctions or with a car cutting in.
+
+**A small model on top of the tracker.** Gradient-boosted trees
+([`inference/crash_risk.py`](../inference/crash_risk.py)) weigh 57 measurements together: size, growth and
+sideways drift of the nearest vehicles, their distances and times to collision, and how much of the picture
+is vehicle or road. It sees no pixels and takes under 1 ms a frame. The measurement it uses most follows
+from the geometry: a vehicle whose box grows without drifting sideways is on a collision course, whichever
+lane it is in. The type and size of the model were chosen from eleven candidates by five-fold
+cross-validation over whole videos:
+
+| Training videos, cross-validated | Mean AP |
+|---|---|
+| The warning as it is | 0.623 |
+| Height of the tallest vehicle, alone | 0.716 |
+| Logistic regression | 0.812 |
+| Random forest | 0.846 |
+| **Boosted trees, depth 3, 250 trees** | **0.847** |
+
+On the test clips, with thresholds set on the training videos:
+
+| | Normal clips set off | Events caught 0.5 s before | 1 s | 1.5 s |
+|---|---|---|---|---|
+| The warning, on in the last 3 s | 22% | 49% | 43% | 39% |
+| Crash risk, as often as the warning | 21% | 87% | 76% | 66% |
+| Crash risk, one training clip in ten | 12% | 74% | 59% | 45% |
+| Crash risk, one training clip in twenty | 6% | 61% | 39% | 28% |
+
+Correcting the lens does not help here. Half of the training videos bend the picture noticeably, yet taking
+every lens as straight gives the same 0.623.
+
+**What this does not show.** The test is half events and half normal clips, which is nothing like ordinary
+driving, and the normal clips were saved because the car braked hard or sped up. In those the warning came
+on about 160 times an hour. The model ranks moments well, but its output is not the chance of a crash: on
+the three sample clips of the demo, where nothing happens, it still peaks at 0.6–0.8, and on the motorway
+clip it would set off an alarm. The demo therefore shows the warning alone.
+
+`scripts/evaluate_nexar.py` and `scripts/train_crash_risk.py`, tables in
+[`results/crash_prediction/`](../results/crash_prediction). The videos are not redistributed here.
+
 ### Sample clips
 
 These have no ground truth. The motorway clip vid1 never warns. On the highway in vid2, the car closes on a
@@ -591,6 +660,8 @@ lifetime was 3.2, 2.4 and 4.9 s with low-score detections.
   to be covered. Partly hidden cars and people still cause a fifth of the false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 61%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
+- **Real crashes** are recognised only about half a second to a second and a half ahead, on clips chosen for the purpose.
+  How often the crash-risk model would be wrong in ordinary driving has not been measured.
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
   (drive 0019 above).
 - **Predicted trajectories** assume constant velocity and do not compensate for the camera car's own
@@ -607,6 +678,7 @@ redistributed, so they are not in this repository.
 | Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py`, `evaluate_lens.py` (after the last one) |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
 | [KITTI raw](https://www.cvlibs.net/datasets/kitti/raw_data.php) (optional) | calibration files, and a few pictures from any `_extract` drives | see the script | `evaluate_lens.py --kitti-raw` |
+| [Nexar collision prediction](https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction) | fetched by the script a few videos at a time, analysed and deleted (about 12 hours); needs a Hugging Face login with access to the dataset | `data/nexar/` | `evaluate_nexar.py --prepare train` and `--prepare test`, then `train_crash_risk.py`, then `evaluate_nexar.py` |
 | [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for `evaluate_kitti_fcw.py`, whose saved detections the last three read | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py`, `evaluate_kitti_tracking.py`, `study_unsure_detections.py`, `study_pitch.py` |
 
 Each script writes a Markdown and a JSON file to `results/`, and most accept `--limit N` for a
@@ -643,6 +715,9 @@ this way.
 - ByteTrack: [Zhang et al., ECCV 2022](https://arxiv.org/abs/2110.06864)
 - C-BIoU tracker: [Yang et al., WACV 2023](https://arxiv.org/abs/2211.14317)
 - HOTA: [Luiten et al., IJCV 2021](https://arxiv.org/abs/2009.07736)
+- Nexar crash videos: [Moura, Zhu & Zvitia 2025](https://arxiv.org/abs/2503.03848), and Moura & Zvitia, "Nexar Collision
+  Dataset", [Hugging Face 2025](https://huggingface.co/datasets/nexar-ai/nexar_collision_prediction)
+- BADAS: [Goldshmidt et al. 2025](https://arxiv.org/abs/2510.14876)
 - KITTI: [Geiger, Lenz & Urtasun, CVPR 2012](https://www.cvlibs.net/datasets/kitti/)
 - Multi-task loss weighting: [Kendall, Gal & Cipolla, CVPR 2018](https://arxiv.org/abs/1705.07115)
 - Cityscapes: [Cordts et al., CVPR 2016](https://www.cityscapes-dataset.com)

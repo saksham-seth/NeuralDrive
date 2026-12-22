@@ -11,8 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Saksham Seth" }]
 requires-python = ">=3.10"
-# Lower bounds = versions the code is tested with (conda env `drive`,
-# 2026-12); upper bounds = next major, where APIs we rely on may break.
+# Upper bounds: the next major version, where an API used here may break.
 dependencies = [
     "torch>=2.4",
     "torchvision>=0.19",
@@ -50,6 +49,7 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",
     "scipy>=1.11",
+    "scikit-learn>=1.4",
 ]
 
 [project.urls]
