@@ -14,6 +14,14 @@ import sys
 import tempfile
 import threading
 
+ZERO_GPU = bool(os.environ.get('SPACES_ZERO_GPU'))
+if ZERO_GPU:
+    # _analyse runs in a fork of this process, and thread pools do not survive a
+    # fork: using one there crashes or hangs. So: no CPU thread pools. The
+    # libraries read these when they load, so this has to come first.
+    for _var in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS'):
+        os.environ[_var] = '1'
+
 try:
     import spaces                    # ZeroGPU; has to be imported before torch
     gpu = spaces.GPU
@@ -35,11 +43,8 @@ from inference.fcw    import warning_episodes
 from inference.video  import MAX_FRAMES, iter_video, write_video
 
 PUBLIC = bool(os.environ.get('SPACE_ID'))
-ZERO_GPU = bool(os.environ.get('SPACES_ZERO_GPU'))
 if ZERO_GPU:
-    # _analyse runs in a fork of this process. OpenCV's thread pool does not
-    # survive a fork: using it there crashes or hangs.
-    cv2.setNumThreads(0)
+    cv2.setNumThreads(0)             # OpenCV has its own pool
 
 if not PUBLIC:
     # History/Analytics tabs reuse the platform's storage layer (platform/api)
@@ -113,10 +118,16 @@ print("Ready.")
 def _analyse(video_path, hfov_deg):
     """All the model work. On ZeroGPU this is another process: it sees _engine
     as it was at startup, and only what it yields and returns comes back."""
-    if ZERO_GPU:
-        torch.set_num_threads(1)     # nor do PyTorch's CPU threads
     _engine.set_hfov(hfov_deg)
     return (yield from iter_video(video_path, _engine, max_frames=LIVE_FRAMES))
+
+
+def _readable(video_path):
+    """Whether a first frame can be read. Checked before asking for a GPU."""
+    cap = cv2.VideoCapture(video_path)
+    ok = cap.isOpened() and cap.read()[0]
+    cap.release()
+    return ok
 
 
 def _warning_text(results, dt):
@@ -146,6 +157,10 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
         yield pre
         return
 
+    if not _readable(video_path):
+        yield None, "This file could not be read as a video."
+        return
+
     progress(0.02, desc="Loading video...")
     hfov = float(hfov_deg) if hfov_deg and hfov_deg > 0 else None
     results = None
@@ -157,11 +172,6 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
                 progress(0.05 + 0.72 * (done / max(total, 1)), desc=f"Analysing frame {done}/{total}...")
             except StopIteration as stop:
                 results, src_fps, stride = stop.value
-            except FileNotFoundError:
-                results = []
-    if not results:
-        yield None, "This file could not be read as a video."
-        return
 
     dt = stride / src_fps
     text = _warning_text(results, dt)
