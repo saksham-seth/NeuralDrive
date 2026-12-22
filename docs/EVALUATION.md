@@ -70,7 +70,8 @@ shows its distance as an upper bound ("<4m").
 ### The warning
 
 [`inference/fcw.py`](../inference/fcw.py). In each frame the warning is about one object: the tracked
-object in the lane (centre within 1.8 m of the camera axis) with the shortest time to collision (TTC).
+object in the lane (centre within 1.8 m of the camera axis) with the shortest time to collision (TTC),
+or the nearest one while nothing is within 4 s.
 The level is *warning* at TTC ≤ 2.5 s and *caution* at ≤ 4 s, held for 1 s so that it does not
 flicker. These thresholds are a design choice, not fitted to data.
 

@@ -70,6 +70,8 @@ def test_threat_is_shortest_ttc_in_path_not_nearest_anywhere():
     assert threat(dets)['track_id'] == 3
     assert threat(dets[:2])['track_id'] == 2
     assert threat([dets[0]]) is None
+    slowly = _obj(-0.4, 30.0, ttc=9.0, tid=4)     # closing, but far from a caution: the nearest is named
+    assert threat([slowly, dets[1]])['track_id'] == 2
 
 
 def test_no_warning_for_a_car_that_only_crosses():

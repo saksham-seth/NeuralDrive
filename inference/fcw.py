@@ -3,7 +3,7 @@ Forward-collision warning.
 
 The warning is about one object: the tracked object in the ego lane with the
 shortest time to collision (TTC), or the nearest one in the lane if none is
-closing.
+close enough in time for a caution.
 
 TTC is measured twice, and the warning needs both to agree:
   - range rate: range / closing speed, from the track's range Kalman filter
@@ -123,14 +123,15 @@ def collision_ttc(det, ttc_fn=agreed_ttc):
 
 def threat(detections, ttc_fn=agreed_ttc):
     """The in-path object the warning is about: the shortest TTC (ttc_fn, the
-    agreed one by default) among those closing and not only crossing, else the
-    nearest; None if nothing is in the ego lane."""
+    agreed one by default) if one is short enough for a caution and the object
+    does not only cross, else the nearest; None if nothing is in the ego lane."""
     ahead = [d for d in detections if in_path(d)]
     if not ahead:
         return None
-    closing = [d for d in ahead if collision_ttc(d, ttc_fn) is not None]
-    if closing:
-        return min(closing, key=ttc_fn)
+    soon = [(ttc, i) for i, d in enumerate(ahead)
+            if (ttc := collision_ttc(d, ttc_fn)) is not None and ttc <= CAUTION_TTC_S]
+    if soon:
+        return ahead[min(soon)[1]]
     return min(ahead, key=lambda d: d['world_z'])
 
 
