@@ -1,5 +1,5 @@
 // The road ahead in 3D, drawn on a plain 2D canvas: x right, y up, z forward, in metres from the camera.
-import { COLOR, FONT, fit } from './clip.js';
+import { COLOR, FONT, bent, fit } from './clip.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -21,13 +21,16 @@ function solid(outline) {
 const box = (z0, z1, y0, y1, w) => solid([[z0, y0, w], [z0, y1, w], [z1, y1, w], [z1, y0, w]]);
 const wheel = (z, w) => Array.from({ length: 12 }, (_, i) => [w, .34 + .34 * Math.sin(i * Math.PI / 6), z + .34 * Math.cos(i * Math.PI / 6)]);
 
-// [part, is glass]; z = 0 is the end nearest the camera, where the distance is measured to
+// [part, is glass], from the back to the front; z = 0 is the back
 const car = { size: [.9, 4.4], wheels: [.85, 3.55], parts: [
   [solid([[0, .4, .86], [0, .86, .9], [.25, .98, .88], [3.25, .96, .88], [4.3, .74, .84], [4.4, .42, .8], [4.2, .24, .84], [.2, .24, .86]]), 0],
   [solid([[.2, .97, .82], [.95, 1.46, .64], [2.3, 1.46, .64], [3.2, .96, .8]]), 1]] };
 const MODELS = {
   car,
-  truck: { size: [1.25, 7.6], wheels: [1, 2, 6.6], parts: [[box(0, 5.5, .7, 3, 1.25), 0], [solid([[5.7, .5, 1.15], [5.7, 2.5, 1.1], [6.9, 2.5, 1.1], [7.5, 1.5, 1.15], [7.6, .5, 1.15]]), 0]] },
+  van: { size: [.98, 5], wheels: [.95, 4.05], parts: [
+    [solid([[0, .4, .94], [0, 1.15, .97], [4.2, 1.1, .96], [4.9, .95, .9], [5, .45, .88], [4.8, .28, .9], [.2, .28, .94]]), 0],
+    [solid([[.03, 1.15, .95], [.12, 1.98, .84], [3.1, 1.98, .84], [4.15, 1.1, .92]]), 1]] },
+  truck: { size: [1.25, 7.6], inLine: true, wheels: [1, 2, 6.6], parts: [[box(0, 5.5, .7, 3, 1.25), 0], [solid([[5.7, .5, 1.15], [5.7, 2.5, 1.1], [6.9, 2.5, 1.1], [7.5, 1.5, 1.15], [7.6, .5, 1.15]]), 0]] },
   bus: { size: [1.25, 11], wheels: [2, 8.6], parts: [[box(0, 11, .4, 1.3, 1.25), 0], [box(0, 11, 1.3, 2.4, 1.22), 1], [box(0, 11, 2.4, 3, 1.25), 0]] },
   train: { size: [1.4, 14], wheels: [], parts: [[box(0, 14, .4, 3.4, 1.4), 0]] },
   motorcycle: { size: [.3, 2], wheels: [.35, 1.65], parts: [[solid([[.2, .5, .12], [.3, .85, .16], [1.3, .95, .16], [1.7, .5, .12]]), 0], [solid([[.5, .85, .2], [.45, 1.5, .24], [.8, 1.6, .22], [1.05, .9, .18]]), 1]] },
@@ -94,7 +97,7 @@ export class World {
     ctx.fillStyle = '#dce0de'; ctx.fillRect(0, 0, w, h);
     if (!frame) return;
     const half = clip.lane_half_width, [left, right, farLeft, farRight] = frame.sides, end = 60;
-    const at = (a, b, z) => a + (b - a) * Math.max(0, Math.min(1.5, (z - 15) / 13)), edge = (a, b) => [-14, 15, 20, 28, 34.5, end].map(z => [at(a, b, z), 0, z]);
+    const at = (a, b, z) => a + (b - a) * bent(z), edge = (a, b) => [-14, 0, 5, 10, 15, 20, 25, 30, 35, 40, 50, end].map(z => [at(a, b, z), 0, z]);
     const from = this.point([0, 0, end * .45]), to = this.point([0, 0, end]);
     const fade = (color, a) => {
       if (!from || !to) return color + a;
@@ -102,55 +105,67 @@ export class World {
       g.addColorStop(0, color + a); g.addColorStop(1, color + '00');
       return g;
     };
+    // Every ten metres, a line over the whole ground, so that a car beside the road stands on something too
+    const tens = [10, 20, 30, 40], across = (from, to, z, a) => { if (this.trace([[from, 0, z], [to, 0, z]], false)) { ctx.strokeStyle = `rgb(255 255 255 / ${a})`; ctx.lineWidth = 1.25; ctx.stroke(); } };
+    for (const z of tens) across(-60, 60, z, .55);
     if (this.trace([...edge(left, farLeft), ...edge(right, farRight).reverse()])) { ctx.fillStyle = fade('#b4bbb8', 'ff'); ctx.fill(); }
     ctx.lineWidth = 2; ctx.strokeStyle = fade('#ffffff', 'ff');
     for (const e of [edge(left, farLeft), edge(right, farRight)]) { this.trace(e, false); ctx.stroke(); }
-
-    // Every ten metres, across the road
-    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (let z = 10; z <= 40; z += 10) {
-      const l = at(left, farLeft, z), r = at(right, farRight, z);
-      this.trace([[l, 0, z], [r, 0, z]], false); ctx.strokeStyle = `rgb(255 255 255 / ${.8 - z / 80})`; ctx.lineWidth = 1.25; ctx.stroke();
-      const p = this.point([r + .5, 0, z]);
-      if (p) { ctx.fillStyle = '#5d6365'; ctx.fillText(`${z} m`, ...p); }
+    ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#5d6365';
+    for (const z of tens) {
+      across(at(left, farLeft, z), at(right, farRight, z), z, .8 - z / 80);
+      const p = this.point([0, 0, z]), q = this.point([1, 0, z]);         // where the line leaves the picture
+      if (p && q && q[0] - p[0] > 1) ctx.fillText(`${z} m`, w - 12, p[1] + (q[1] - p[1]) / (q[0] - p[0]) * (w - 12 - p[0]) - 2);
     }
 
     // The lane the warning watches
     const c = COLOR[frame.level], warned = o => frame.level !== 'clear' && o.id === frame.lead?.id;
-    const target = frame.level !== 'clear' && frame.objects.find(o => o.id === frame.lead?.id && o.z != null), stop = target ? (frame.things.find(warned) ?? target).z : 45;
-    if (this.trace([[-half, 0, 1.5], [-half, 0, stop], [half, 0, stop], [half, 0, 1.5]])) { ctx.fillStyle = target ? c + 'b0' : fade(c, '66'); ctx.fill(); }
+    const lead = frame.lead && (frame.things.find(o => o.id === frame.lead.id) ?? frame.lead), stop = Math.min(lead?.z ?? 45, 45);
+    if (this.trace([[-half, 0, 1.5], [-half, 0, stop], [half, 0, stop], [half, 0, 1.5]])) { ctx.fillStyle = frame.level === 'clear' ? fade(c, '66') : c + 'b0'; ctx.fill(); }
 
     const things = frame.things.map(o => ({ ...o, model: MODELS[o.cls] ?? car, color: warned(o) ? rgb(c) : [250, 251, 250] }));
-    things.push({ id: 'ego', x: 0, z: -2.6, alpha: 1, model: car, color: [58, 64, 62] });
-    const away = o => { const v = this.view([o.x, 0, o.z + o.model.size[1] / 2]); return v[2]; };
+    things.push({ id: 'ego', x: 0, z: -2.6, alpha: 1, model: car, color: [52, 58, 56], glass: [142, 154, 154] });
+    for (const o of things) {                              // turned about its middle, its nearest end at the measured distance
+      const [w, len] = o.model.size, sin = Math.sin(o.turn ?? 0), cos = Math.cos(o.turn ?? 0);
+      Object.assign(o, { sin, cos, mid: [o.x, 0, o.z + (len * Math.abs(cos) + 2 * w * Math.abs(sin)) / 2] });
+    }
+    const away = o => this.view(o.mid)[2];
     things.sort((a, b) => away(b) - away(a));
     for (const o of things) this.shadow(o);
     for (const o of things) this.thing(o, o.id === focus);
   }
 
-  shadow({ x, z, alpha, model: { size: [w, len] } }) {
-    const n = 20, ring = Array.from({ length: n }, (_, i) => {
-      const a = i / n * 2 * Math.PI, sq = v => Math.sign(v) * Math.abs(v) ** .45;
-      return [x + .12 + sq(Math.cos(a)) * (w + .22), 0, z + len / 2 + sq(Math.sin(a)) * (len / 2 + .22)];
+  /** From a vehicle's own axes to the road's, and a point on the road seen from the vehicle. */
+  place({ sin, cos, mid, model: { size: [, len] } }, [x, y, z]) { z -= len / 2; return [mid[0] + x * cos + z * sin, y, mid[2] + z * cos - x * sin]; }
+  within({ sin, cos }, [x, y, z]) { return [x * cos - z * sin, y, x * sin + z * cos]; }
+
+  shadow(o) {
+    const [w, len] = o.model.size, n = 20, sq = v => Math.sign(v) * Math.abs(v) ** .45;
+    const ring = Array.from({ length: n }, (_, i) => {
+      const a = i / n * 2 * Math.PI, p = this.place(o, [sq(Math.cos(a)) * (w + .22), 0, len / 2 + sq(Math.sin(a)) * (len / 2 + .22)]);
+      return [p[0] + .12, 0, p[2]];
     });
-    if (this.trace(ring)) { this.ctx.fillStyle = `rgb(23 25 26 / ${.19 * alpha})`; this.ctx.fill(); }
+    if (this.trace(ring)) { this.ctx.fillStyle = `rgb(23 25 26 / ${.19 * o.alpha})`; this.ctx.fill(); }
   }
 
-  thing({ id, x, z, alpha, model, color }, on) {
-    const { ctx } = this, move = p => [p[0] + x, p[1], p[2] + z], rel = sub(this.eye, [x, 0, z]);
+  thing(o, on) {
+    const { ctx } = this, { id, alpha, model, color } = o, move = p => this.place(o, p), light = this.within(o, LIGHT);
+    const eye = this.within(o, sub(this.eye, o.mid));
+    eye[2] += model.size[1] / 2;
     let lo = [1e9, 1e9], hi = [-1e9, -1e9];
     ctx.globalAlpha = alpha; ctx.lineJoin = 'round';
     const wheels = side => { for (const wz of model.wheels) if (this.trace(wheel(wz, side * model.size[0] * .99).map(move))) { ctx.fillStyle = '#2b2f2e'; ctx.fill(); } };
-    model.parts.forEach(([faces, glass], part) => {
+    const parts = model.inLine && eye[2] < model.size[1] / 2 ? [...model.parts].reverse() : model.parts;    // the far one first
+    parts.forEach(([faces, glass], part) => {
       for (const f of faces) {
-        if (dot(f.normal, sub(rel, f.points[0])) <= 0) continue;
+        if (dot(f.normal, sub(eye, f.points[0])) <= 0) continue;
         if (!this.trace(f.points.map(move))) continue;
-        const roof = f.normal[1] > .9, k = .74 + .3 * Math.max(0, dot(f.normal, LIGHT));
-        ctx.fillStyle = ctx.strokeStyle = glass && !roof ? shade([64, 72, 72], .7 + k * .5) : shade(color, k);
+        const roof = f.normal[1] > .9, k = .74 + .3 * Math.max(0, dot(f.normal, light));
+        ctx.fillStyle = ctx.strokeStyle = glass && !roof ? shade(o.glass ?? [64, 72, 72], .7 + k * .5) : shade(color, k);
         ctx.fill(); ctx.lineWidth = .7; ctx.stroke();                      // the stroke hides the seams between faces
         for (const p of f.points) { const q = this.point(move(p)); if (q) { lo = lo.map((v, i) => Math.min(v, q[i])); hi = hi.map((v, i) => Math.max(v, q[i])); } }
       }
-      if (part === 0) wheels(rel[0] < 0 ? -1 : 1);
+      if (part === 0) wheels(eye[0] < 0 ? -1 : 1);
     });
     ctx.globalAlpha = 1;
     if (id !== 'ego' && alpha > .3) this.hits.push({ id, lo, hi });
