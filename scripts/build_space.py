@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Python packages the demo imports, plus the data files they read
 PACKAGES = ('data', 'inference', 'models', 'visualization')
 EXTRA = ('demo/app.py', 'LICENSE', 'models/range_intervals.json')
-MEDIA = ('demo/sample_clips/', 'demo/precomputed/')
+MEDIA = ('demo/precomputed/',)
 
 # The versions the demo was tested with. Gradio comes from the SDK version in
 # the README header, and the version of `spaces` from the platform.

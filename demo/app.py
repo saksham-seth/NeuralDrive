@@ -8,12 +8,12 @@ stores nothing about a visitor's clip and has no History or Analytics tab.
 There the GPU is ZeroGPU: only the function marked @gpu has one, and it runs in
 a process of its own.
 """
-import hashlib
 import os
 import sys
 import tempfile
 import threading
 import time
+from functools import partial
 
 ZERO_GPU = bool(os.environ.get('SPACES_ZERO_GPU'))
 if ZERO_GPU:
@@ -65,7 +65,7 @@ LIVE_FRAMES = int(os.environ.get('NEURALDRIVE_MAX_FRAMES', MAX_FRAMES if DEVICE 
 # ZeroGPU: the longest one analysis may ask the GPU for
 GPU_SECONDS = int(os.environ.get('NEURALDRIVE_GPU_SECONDS', 60))
 
-# Sample clips, with their results from scripts/precompute_demos.py --force
+# Results for the clips in demo/sample_clips, from scripts/precompute_demos.py --force
 SAMPLES = [
     ('vid2', 'Closing on a slower car',
      'The car closes on a slower one: a caution first, then a warning at 2.5 s to collision.'),
@@ -76,27 +76,10 @@ SAMPLE_NOTE = ('\n\n*This sample was analysed in advance. Its camera is unknown,
                '90° field of view and come without intervals.*')
 
 
-def _clip(name):
-    return f'demo/sample_clips/{name}.mp4'
+def _sample(name):
+    """The saved result of a sample: output video path, text."""
+    return f'demo/precomputed/{name}_output.mp4', next(text for n, _, text in SAMPLES if n == name) + SAMPLE_NOTE
 
-
-def _result(name):
-    return f'demo/precomputed/{name}_output.mp4'
-
-
-def _fingerprint(path):
-    """SHA-256 of the file: Gradio hands over example clips from its own cache
-    folder, so the path can't identify them."""
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-PRECOMPUTED = {_fingerprint(_clip(name)): (_result(name), text + SAMPLE_NOTE)
-               for name, _, text in SAMPLES
-               if os.path.exists(_clip(name)) and os.path.exists(_result(name))}
 
 # ── Startup ───────────────────────────────────────────────────────────────────
 
@@ -171,12 +154,7 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
     that the video is deleted here once Gradio has copied it to its cache.)
     """
     if video_path is None:
-        yield None, "Upload a clip or pick a sample first."
-        return
-
-    pre = PRECOMPUTED.get(_fingerprint(video_path))
-    if pre is not None:
-        yield pre
+        yield None, "Upload a clip first."
         return
 
     if not _readable(video_path):
@@ -316,7 +294,10 @@ with gr.Blocks(title="NeuralDrive", delete_cache=(600, 3600)) as demo:
             with gr.Row():
                 with gr.Column(scale=1, min_width=300):
                     video_in = gr.Video(label="Dashcam clip", height=200, sources=["upload"])
-                    samples_at = gr.Column()
+                    gr.Markdown("Or see a sample, analysed in advance:")
+                    with gr.Row():
+                        sample_btns = [(gr.Button(label, size="sm", min_width=130), name)
+                                       for name, label, _ in SAMPLES]
                     fov_in   = gr.Number(
                         label="Camera's horizontal field of view, in degrees",
                         value=0, minimum=0, maximum=170,
@@ -327,8 +308,8 @@ with gr.Blocks(title="NeuralDrive", delete_cache=(600, 3600)) as demo:
                 with gr.Column(scale=2):
                     video_out = gr.Video(
                         label="Result", autoplay=True, height=480, interactive=False,
-                        value=_result(SAMPLES[0][0]) if PRECOMPUTED else None)
-                    text_out = gr.Markdown(SAMPLES[0][2] + SAMPLE_NOTE if PRECOMPUTED else "")
+                        value=_sample(SAMPLES[0][0])[0])
+                    text_out = gr.Markdown(_sample(SAMPLES[0][0])[1])
                     gr.Markdown(
                         "**Top left:** the scene, with distances and the warning. "
                         "**Top right:** bird's-eye view. "
@@ -336,12 +317,9 @@ with gr.Blocks(title="NeuralDrive", delete_cache=(600, 3600)) as demo:
                         "**Bottom right:** where the segmentation is uncertain.",
                         elem_classes=["panel-key"])
 
-            with samples_at:
-                gr.Examples(
-                    examples=[[_clip(name)] for name, _, _ in SAMPLES],
-                    example_labels=[label for _, label, _ in SAMPLES],
-                    inputs=video_in, outputs=[video_out, text_out], fn=process,
-                    run_on_click=True, cache_examples=False, label="Samples")
+            for btn, name in sample_btns:
+                btn.click(fn=partial(_sample, name), outputs=[video_out, text_out],
+                          queue=False, show_progress="hidden", api_visibility="private")
 
             run_btn.click(
                 fn=process,

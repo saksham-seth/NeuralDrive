@@ -124,7 +124,7 @@ pip install -e ".[demo]"
 python demo/app.py          # http://localhost:7860
 ```
 
-The app includes three sample clips and accepts your own video. Pretrained weights download on the
+The app opens with three analysed samples and accepts your own video. Pretrained weights download on the
 first run. The output shows the scene with distances, a bird's-eye view, relative depth and
 segmentation uncertainty:
 
