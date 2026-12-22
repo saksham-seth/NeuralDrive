@@ -15,7 +15,7 @@ from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
-from inference.pipeline          import WarningPipeline
+from inference.pipeline          import MIN_SCORE, WarningPipeline
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -246,7 +246,7 @@ class DriveEngine(WarningPipeline):
     @torch.no_grad()
     def perceive(self, rgb_frame, resized, fcos_out=None):
         """The networks the warning needs, on one frame: raw detections (scores
-        down to the tracker's low threshold) and segmentation probabilities
+        down to MIN_SCORE) and segmentation probabilities
         (19, 256, 512). resized = to_model_frame(rgb_frame)."""
         # SegFormer handles its own normalisation
         probs = self.segformer.predict(resized)       # float32, CPU
@@ -257,10 +257,7 @@ class DriveEngine(WarningPipeline):
             # Full-resolution crop: small, distant objects need those pixels.
             crop = compute_crop(*rgb_frame.shape[:2], MODEL_H, MODEL_W)
             src_crop = rgb_frame[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w]
-            # Down to the tracker's low threshold: low-confidence boxes only
-            # keep existing tracks alive, they never start one.
-            dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W),
-                                        score_threshold=self.tracker.low_thresh)
+            dets = self.detector.detect(src_crop, (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
         return dets, probs
 
     @torch.no_grad()

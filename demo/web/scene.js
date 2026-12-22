@@ -1,5 +1,5 @@
 // Everything drawn over the footage: the map layers, the lane, the boxes and their distances.
-import { COLOR, FONT, fit, metres } from './clip.js';
+import { COLOR, FONT, fit, large, metres } from './clip.js';
 
 // Where each map sits in the strip under the scene (visualization/web.py)
 const MAP = { classes: 0, depth: 512, uncertainty: 1024 };
@@ -12,8 +12,8 @@ export const KEYS = {
   uncertainty: '<span>Sure<i class="ramp" style="background:linear-gradient(90deg,#2a2e2d,#ffc72c)"></i>Unsure</span>',
 };
 
-/** Large and near enough to be worth a box. */
-const clear = o => o.z != null && o.z < 60 && o.box[2] - o.box[0] > 5;
+/** Whether an object gets a box: settled for a finished clip, by its size while one is coming in. */
+const clear = o => o.boxed ?? large(o);
 
 export class Scene {
   constructor(canvas) { this.canvas = canvas; this.view = 'camera'; }

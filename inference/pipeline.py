@@ -16,6 +16,7 @@ from models.intervals import range_interval
 from models.prediction.tracker import Tracker
 
 PRIOR_HFOV_DEG = 90.0   # range scale when the video's FOV is not given
+MIN_SCORE = 0.1         # detections below this never leave the detector; the camera car's hood may score low
 
 
 def is_hidden(det, confident):
@@ -53,7 +54,9 @@ class WarningPipeline:
         self.fit_cam_height = fit_cam_height
         self.contact_offset = contact_offset
 
-        self.tracker = Tracker(new_track_thresh=0.5)   # ByteTrack-style + Kalman, see tracker.py
+        # Confident detections only: ByteTrack's second step, on low-score ones, mostly kept false tracks
+        # going (chosen and tested on separate halves of KITTI: scripts/study_unsure_detections.py)
+        self.tracker = Tracker(new_track_thresh=0.5, low_thresh=0.5)
         self.fcw     = ForwardCollisionWarning()
         # Per-video state: the camera is built from the first frame's size
         self.camera    = None
@@ -82,7 +85,7 @@ class WarningPipeline:
     def track_frame(self, raw_dets, seg_now, src_h, src_w):
         """
         One frame: raw_dets from the detector (model-frame boxes, scores down to
-        the tracker's low threshold), seg_now = this frame's segmentation labels
+        MIN_SCORE; the tracker decides which it uses), seg_now = this frame's segmentation labels
         (256x512), and the source frame's size. Returns (tracked objects,
         warning dict, hood row or None).
         """

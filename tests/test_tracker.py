@@ -5,6 +5,7 @@ Tests for the ByteTrack-style tracker and its Kalman filters
 import numpy as np
 import pytest
 
+from inference.pipeline import WarningPipeline
 from models.prediction.tracker import (RangeKF, Tracker, buffered_iou_matrix, greedy_match,
                                        iou_matrix)
 from models.prediction.trajectory import TrajectoryPredictor
@@ -247,6 +248,20 @@ def test_low_confidence_detection_never_starts_a_track():
     for _ in range(3):
         assert tr.update([_det([10, 10, 50, 50], conf=0.3)]) == []
     assert tr.next_id == 0
+
+
+def test_unsure_detections_carry_a_track_only_so_long():
+    tr = Tracker(frame_dt=0.1, max_unsure_s=0.3)
+    tr.update([_det([10, 10, 50, 50], conf=0.9)])
+    shown = [len(tr.update([_det([10, 10, 50, 50], conf=0.3)])) for _ in range(6)]
+    assert shown == [1, 1, 1, 0, 0, 0]
+    assert _ids(tr.update([_det([10, 10, 50, 50], conf=0.9)])) == [0]        # and it is still the same object
+
+
+def test_the_pipeline_ignores_unsure_detections():
+    tr = WarningPipeline().tracker
+    tr.update([_det([10, 10, 50, 50], conf=0.9)])
+    assert tr.update([_det([10, 10, 50, 50], conf=0.45)]) == []
 
 
 def test_fast_lateral_motion_keeps_id_via_prediction():

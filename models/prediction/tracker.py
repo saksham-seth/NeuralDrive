@@ -1,10 +1,11 @@
 """
 Multi-object tracker for a moving dashcam.
 
-Association follows ByteTrack (Zhang et al., ECCV 2022): match confident
-detections first, then use the low-confidence ones only to keep existing
-tracks alive through blur and partial occlusion, and confirm a new track
-only when it is seen twice. Matching is greedy on IoU against each track's
+Confident detections are matched to the tracks, and a new track is confirmed
+only when it is seen twice. ByteTrack's second step (Zhang et al., ECCV 2022),
+in which low-confidence detections keep existing tracks alive, is available
+through low_thresh but not used by the pipeline: on KITTI it mostly kept false
+tracks going (scripts/study_unsure_detections.py). Matching is greedy on IoU against each track's
 Kalman-predicted box, within compatible classes (a car can become a truck,
 never a person). The IoU is "buffered" (C-BIoU, Yang et al., WACV 2023):
 both boxes are enlarged by 30% and to at least 12 px first. Distant cars are
@@ -232,6 +233,7 @@ class Track:
         self.score = det.get('confidence', 1.0)
         self.hits = 1
         self.last_seen = frame_idx
+        self.last_sure = frame_idx         # the last frame with a confident detection
         self.confirmed = False
         self.det = det
         self.range_kf = None
@@ -316,7 +318,7 @@ class Track:
 
 class Tracker:
     """
-    ByteTrack-style tracker. Call reset(frame_dt) per video, then update()
+    Call reset(frame_dt) per video, then update()
     once per processed frame with ALL detections down to low_thresh; it
     returns the confirmed tracks matched in this frame, as detection dicts
     with 'track_id', a Kalman-smoothed integer 'box', a majority-vote class,
@@ -325,7 +327,8 @@ class Tracker:
 
     def __init__(self, high_thresh=0.5, low_thresh=0.1, new_track_thresh=0.6,
                  match_iou=0.2, low_match_iou=0.4, max_lost_s=1.5, frame_dt=1 / 30,
-                 range_noise_scale=1.0, accel_std=3.0, match_buffer=0.3, match_min_px=12.0):
+                 range_noise_scale=1.0, accel_std=3.0, match_buffer=0.3, match_min_px=12.0,
+                 max_unsure_s=None):
         self.high_thresh = high_thresh
         self.low_thresh = low_thresh
         self.new_track_thresh = new_track_thresh
@@ -336,6 +339,7 @@ class Tracker:
         self.accel_std = accel_std
         self.match_buffer = match_buffer
         self.match_min_px = match_min_px
+        self.max_unsure_s = max_unsure_s   # how long low-confidence detections alone keep a track; None = no limit
         self.reset(frame_dt)
 
     def reset(self, frame_dt=None):
@@ -381,10 +385,13 @@ class Tracker:
         pairs, un_t, un_d = self._associate(confirmed, high, self.match_iou)
         for i, j in pairs:
             confirmed[i].update(high[j], self.frame_idx)
+            confirmed[i].last_sure = self.frame_idx
         high_left = [high[j] for j in un_d]
 
-        # 2. low-confidence detections keep alive tracks seen last frame
-        alive = [confirmed[i] for i in un_t if confirmed[i].last_seen == self.frame_idx - 1]
+        # 2. low-confidence detections keep alive tracks seen last frame, for a while
+        limit = math.inf if self.max_unsure_s is None else self.max_unsure_s / self.frame_dt + 1e-6
+        alive = [confirmed[i] for i in un_t if confirmed[i].last_seen == self.frame_idx - 1
+                 and self.frame_idx - confirmed[i].last_sure <= limit]
         pairs, _, _ = self._associate(alive, low, self.low_match_iou)
         for i, j in pairs:
             alive[i].update(low[j], self.frame_idx)
@@ -394,6 +401,7 @@ class Tracker:
         for i, j in pairs:
             t = tentative[i]
             t.update(high_left[j], self.frame_idx)
+            t.last_sure = self.frame_idx
             t.confirmed = True
             t.track_id = self._new_id()
         dead = {id(tentative[i]) for i in un_t}

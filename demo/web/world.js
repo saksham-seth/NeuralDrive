@@ -116,30 +116,30 @@ export class World {
     }
 
     // The lane the warning watches
-    const place = o => o.at ?? (clip.cam ? null : [o.x, o.z]), c = COLOR[frame.level];   // while a clip is coming in, as measured
-    const target = frame.level !== 'clear' && frame.objects.find(o => o.id === frame.lead?.id && o.z != null), stop = target ? (place(target) ?? [0, target.z])[1] : 45;
+    const c = COLOR[frame.level], warned = o => frame.level !== 'clear' && o.id === frame.lead?.id;
+    const target = frame.level !== 'clear' && frame.objects.find(o => o.id === frame.lead?.id && o.z != null), stop = target ? (frame.things.find(warned) ?? target).z : 45;
     if (this.trace([[-half, 0, 1.5], [-half, 0, stop], [half, 0, stop], [half, 0, 1.5]])) { ctx.fillStyle = target ? c + 'b0' : fade(c, '66'); ctx.fill(); }
 
-    const things = frame.objects.filter(o => o.z != null && !o.bound && place(o)).map(o => ({ ...o, x: place(o)[0], z: place(o)[1] })).filter(o => o.id === frame.lead?.id || (o.z < 40 && Math.abs(o.x) < 16)).map(o => ({ ...o, model: MODELS[o.cls] ?? car, color: o.id === frame.lead?.id && frame.level !== 'clear' ? rgb(c) : [250, 251, 250] }));
-    things.push({ id: 'ego', x: 0, z: -2.6, model: car, color: [58, 64, 62] });
+    const things = frame.things.map(o => ({ ...o, model: MODELS[o.cls] ?? car, color: warned(o) ? rgb(c) : [250, 251, 250] }));
+    things.push({ id: 'ego', x: 0, z: -2.6, alpha: 1, model: car, color: [58, 64, 62] });
     const away = o => { const v = this.view([o.x, 0, o.z + o.model.size[1] / 2]); return v[2]; };
     things.sort((a, b) => away(b) - away(a));
     for (const o of things) this.shadow(o);
     for (const o of things) this.thing(o, o.id === focus);
   }
 
-  shadow({ x, z, model: { size: [w, len] } }) {
+  shadow({ x, z, alpha, model: { size: [w, len] } }) {
     const n = 20, ring = Array.from({ length: n }, (_, i) => {
       const a = i / n * 2 * Math.PI, sq = v => Math.sign(v) * Math.abs(v) ** .45;
       return [x + .12 + sq(Math.cos(a)) * (w + .22), 0, z + len / 2 + sq(Math.sin(a)) * (len / 2 + .22)];
     });
-    if (this.trace(ring)) { this.ctx.fillStyle = '#17191a30'; this.ctx.fill(); }
+    if (this.trace(ring)) { this.ctx.fillStyle = `rgb(23 25 26 / ${.19 * alpha})`; this.ctx.fill(); }
   }
 
-  thing({ id, x, z, model, color }, on) {
-    const { ctx } = this, move = p => [p[0] + x, p[1], p[2] + z], rel = sub(this.eye, [x, 0, z]), fog = Math.max(0, Math.min(1, (z - 38) / 30));
+  thing({ id, x, z, alpha, model, color }, on) {
+    const { ctx } = this, move = p => [p[0] + x, p[1], p[2] + z], rel = sub(this.eye, [x, 0, z]);
     let lo = [1e9, 1e9], hi = [-1e9, -1e9];
-    ctx.globalAlpha = 1 - fog * .75; ctx.lineJoin = 'round';
+    ctx.globalAlpha = alpha; ctx.lineJoin = 'round';
     const wheels = side => { for (const wz of model.wheels) if (this.trace(wheel(wz, side * model.size[0] * .99).map(move))) { ctx.fillStyle = '#2b2f2e'; ctx.fill(); } };
     model.parts.forEach(([faces, glass], part) => {
       for (const f of faces) {
@@ -153,7 +153,7 @@ export class World {
       if (part === 0) wheels(rel[0] < 0 ? -1 : 1);
     });
     ctx.globalAlpha = 1;
-    if (id !== 'ego') this.hits.push({ id, lo, hi });
+    if (id !== 'ego' && alpha > .3) this.hits.push({ id, lo, hi });
     if (on) { ctx.strokeStyle = COLOR.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(lo[0] - 5, lo[1] - 5, hi[0] - lo[0] + 10, hi[1] - lo[1] + 10, 5); ctx.stroke(); }
   }
 

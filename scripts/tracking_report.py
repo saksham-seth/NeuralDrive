@@ -7,8 +7,8 @@ reports PROXY metrics. They show fragmentation and noise, not accuracy:
 
   IDs            distinct confirmed track IDs (fewer = less fragmentation)
   mean track     mean lifetime of a track, seconds
-  shown/conf     boxes displayed / confident detections (>= 0.5); above 1
-                 means low-confidence boxes kept tracks alive
+  shown/conf     boxes displayed / confident detections (>= 0.5); below 1
+                 because a new track is shown from its second sighting
   |dv| / frame   median frame-to-frame change of a track's velocity (m/s)
   NIS            normalised innovation squared of the range Kalman filter.
                  Mean 2 = the noise model fits; the 99.9% bound is 13.8.
@@ -29,7 +29,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from inference.engine import to_model_frame
-from inference.pipeline import WarningPipeline
+from inference.pipeline import MIN_SCORE, WarningPipeline
 from inference.video import MAX_FRAMES, sampling
 from models.detector import Detector, is_ego_vehicle
 from models.geometry import MODEL_H, MODEL_W, compute_crop
@@ -65,7 +65,7 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
                 H, W = rgb.shape[:2]
                 crop = compute_crop(H, W, MODEL_H, MODEL_W)
                 dets = detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
-                                       (MODEL_H, MODEL_W), score_threshold=pipe.tracker.low_thresh)
+                                       (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
                 seg = None
                 if segformer is not None:
                     with torch.no_grad():

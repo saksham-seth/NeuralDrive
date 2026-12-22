@@ -6,10 +6,12 @@ Score the tracker on KITTI's 21 labelled tracking drives (7,987 frames at 10 Hz)
 The boxes are the detector's, as saved by scripts/evaluate_kitti_fcw.py in
 <root>/perception, and the code after it is the demo's own. HOTA, MOTA and IDF1
 for cars and pedestrians by KITTI's rules, on the part of the image the demo
-sees (evaluation/kitti_mot.py says how that differs from the benchmark). The
-tracker's settings were not chosen on these drives.
+sees (evaluation/kitti_mot.py says how that differs from the benchmark). One
+setting was chosen on these drives, to leave out low-score boxes:
+scripts/study_unsure_detections.py chooses it on half of them and tests it on the
+other half.
 
-The detections also go through simpler versions of the tracker, and the tracker's
+The detections also go through other versions of the tracker, and the tracker's
 own boxes are scored with perfect identities, which shows what association costs.
 
 --export DIR writes the labels and tracks as KITTI files, in the layout TrackEval
@@ -36,15 +38,14 @@ from evaluation.tracking_metrics import score_sequence, summarise
 from models.geometry import compute_crop
 from models.prediction.tracker import Tracker
 
-BASE = {'new_track_thresh': 0.5}                                   # as inference/pipeline.py
+BASE = {'new_track_thresh': 0.5, 'low_thresh': 0.5}                # as inference/pipeline.py
 VARIANTS = {                                                       # name -> (class, changed settings)
     'full': ('The tracker', Tracker, {}),
-    'no_low': ('Without the low-score boxes', Tracker, {'low_thresh': 0.5}),
+    'with_low': ('With low-score boxes, as before', Tracker, {'low_thresh': 0.1}),
     'no_buffer': ('Without enlarging small boxes to match them', Tracker, {'match_buffer': 0.0, 'match_min_px': 0.0}),
     'no_motion': ('Without predicting where a box will be', LastBoxTracker, {}),
     'no_memory': ('Without picking up objects lost for up to 1.5 s', Tracker, {'max_lost_s': 0.0}),
-    'plain': ('Without all four', LastBoxTracker,
-              {'low_thresh': 0.5, 'match_buffer': 0.0, 'match_min_px': 0.0, 'max_lost_s': 0.0}),
+    'plain': ('Without the last three', LastBoxTracker, {'match_buffer': 0.0, 'match_min_px': 0.0, 'max_lost_s': 0.0}),
 }
 
 

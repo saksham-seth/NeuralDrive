@@ -10,10 +10,16 @@ function between(a, b, u) {
     const p = later.get(o.id);
     later.delete(o.id);
     if (!p) { if (u < .5) objects.push(o); continue; }
-    objects.push({ ...(u < .5 ? o : p), box: o.box.map((v, k) => mix(v, p.box[k], u)), x: mix(o.x, p.x, u), z: mix(o.z, p.z, u), at: o.at && p.at && o.at.map((v, k) => mix(v, p.at[k], u)) });
+    objects.push({ ...(u < .5 ? o : p), box: o.box.map((v, k) => mix(v, p.box[k], u)), x: mix(o.x, p.x, u), z: mix(o.z, p.z, u) });
   }
   if (u >= .5) objects.push(...later.values());
-  return { ...near, objects, sides: a.sides && b.sides ? a.sides.map((v, k) => mix(v, b.sides[k], u)) : near.sides };
+  const next = new Map(b.things.map(o => [o.id, o])), things = a.things.map(o => {
+    const p = next.get(o.id);
+    next.delete(o.id);
+    return p ? { ...o, x: mix(o.x, p.x, u), z: mix(o.z, p.z, u), alpha: mix(o.alpha, p.alpha, u) } : { ...o, alpha: o.alpha * (1 - u) };
+  });
+  for (const p of next.values()) things.push({ ...p, alpha: p.alpha * u });
+  return { ...near, objects, things, sides: a.sides && b.sides ? a.sides.map((v, k) => mix(v, b.sides[k], u)) : near.sides };
 }
 
 const median = v => { const s = v.filter(x => x != null).sort((a, b) => a - b); return s[s.length >> 1]; };
@@ -25,6 +31,30 @@ const sides = ({ road }) => [[10, 20, 1], [10, 20, 2], [20, 35, 1], [20, 35, 2]]
 /** Kept to a sane width, and to a bend that can be drawn with straight edges. */
 const sane = ([l, r, fl, fr]) => { l = Math.max(-11, Math.min(-3, l)); r = Math.min(11, Math.max(3, r)); return [l, r, Math.max(l - 2, Math.min(l + 2, fl)), Math.max(r - 2, Math.min(r + 2, fr))]; };
 
+// ---- which vehicles are drawn, and where. A track is a list of [frame, object].
+
+const clamp = v => Math.max(0, Math.min(1, v));
+const placed = o => o.z != null && !o.bound;
+/** Large and near enough to be worth a box on the video. */
+export const large = o => o.z != null && o.z < 60 && o.box[2] - o.box[0] > 5;
+const most = values => { const n = new Map(); for (const v of values) n.set(v, (n.get(v) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0][0]; };
+const MEMORY = 1.5;                  // seconds the tracker remembers a vehicle it cannot see
+const BLINK = .35;                   // seconds without a detection that a box is drawn through
+const STAY = { box: .5, road: .8, beside: 2.5 };   // shortest stay, in seconds, that is drawn: as a box, in 3D on our road, in 3D beside it
+const EASE = .4;                     // seconds a vehicle takes to come in or go in 3D
+
+/** The stays in a track: parts with no gap of more than `gap` frames. */
+const stays = (track, gap) => track.reduce((out, p) => { if (out.length && p[0] - out.at(-1).at(-1)[0] <= gap + 1) out.at(-1).push(p); else out.push([p]); return out; }, []);
+/** One entry for every frame of a stay, the missing ones interpolated by `join(a, b, u)`. */
+const fill = (stay, join) => stay.flatMap(([i, a], k) => {
+  const [j, b] = stay[k + 1] ?? [i + 1];
+  return Array.from({ length: j - i }, (_, n) => [i + n, n ? join(a, b, n / (j - i)) : a]);
+});
+/** 1 close by, 0 where the drawn road has faded out. */
+const visible = ({ x, z }) => clamp((52 - z) / 16) * clamp((17 - Math.abs(x)) / 3);
+/** Metres outside the drawn road. */
+const beside = ({ x, z }, [l, r, fl, fr]) => { const u = clamp((z - 15) / 13); return Math.max(mix(l, fl, u) - x, x - mix(r, fr, u)); };
+
 export class Clip {
   constructor(data) {
     Object.assign(this, data);
@@ -34,8 +64,8 @@ export class Clip {
 
   /**
    * The estimates move a little in every frame. For a finished clip, what is drawn from them is calmed
-   * down: a road that follows the real one over seconds, one camera and one hood per clip, and smoothed
-   * places for the vehicles in 3D. The warning, the boxes and the distances are the pipeline's own.
+   * down: a road that follows the real one over seconds, one camera and one hood per clip, and vehicles
+   * that do not blink. The warning, the distances and every detected box are the pipeline's own.
    */
   settle() {
     const { frames, dt } = this, late = frames.slice(frames.length >> 1), near = Math.round(HOLD / dt);
@@ -47,15 +77,12 @@ export class Clip {
     const steady = frames.map((_, i) => PLAIN.map((d, k) => median(window(seen, i, 1.5).map(e => e[k])) ?? median(seen.map(e => e[k])) ?? d));
     frames.forEach((f, i) => { const w = window(steady, i, 1); f.sides = sane(PLAIN.map((_, k) => w.reduce((s, e) => s + e[k], 0) / w.length)); });
 
-    const tracks = new Map();
-    frames.forEach((f, i) => { for (const o of f.objects) if (o.z != null && !o.bound) (tracks.get(o.id) ?? tracks.set(o.id, []).get(o.id)).push([i, o]); });
-    for (const seen of tracks.values()) {
-      const whole = seen[0][0] > 0 && seen.at(-1)[0] < frames.length - 1;
-      if (whole && seen.length < near) continue;           // a glimpse: too short to place
-      for (const [i, o] of seen) {
-        const around = seen.filter(([j]) => Math.abs(j - i) <= near).map(([, p]) => p);
-        o.at = ['x', 'z'].map(k => around.reduce((s, p) => s + p[k], 0) / around.length);
-      }
+    const tracks = new Map(), last = frames.length - 1;
+    frames.forEach((f, i) => { f.things = []; for (const o of f.objects) (tracks.get(o.id) ?? tracks.set(o.id, []).get(o.id)).push([i, o]); });
+    const warned = (i, id) => frames[i].level !== 'clear' && frames[i].lead?.id === id;
+    for (const [id, track] of tracks) {
+      this.boxes(track, id, warned, near, last);
+      this.things(track.filter(([, o]) => placed(o)), id, warned, near, last);
     }
 
     // While all is clear, the vehicle ahead is the one that was ahead for most of the second around it
@@ -74,10 +101,67 @@ export class Clip {
       f.shown = shown.lead;                                // the numbers on screen, updated twice a second
     });
   }
+  /** Boxes do not blink: short gaps are drawn through, and a vehicle that is large enough for a moment only gets none. */
+  boxes(track, id, warned, near, last) {
+    const { frames, dt } = this, join = (a, b, u) => ({ ...a, box: a.box.map((v, k) => mix(v, b.box[k], u)), x: mix(a.x, b.x, u), z: mix(a.z, b.z, u), filled: true });
+    for (const stay of stays(track, Math.round(BLINK / dt))) {
+      const path = fill(stay, join);
+      for (const [i, o] of path) { o.boxed = warned(i, id); if (o.filled) frames[i].objects.push(o); }
+      const mostly = k => { const w = path.slice(Math.max(0, k - near), k + near + 1); return w.filter(([, p]) => large(p)).length * 2 > w.length; };
+      for (const part of stays(path.filter((_, k) => mostly(k)), 0)) {
+        const [from, to] = [part[0][0], part.at(-1)[0]];
+        if ((to - from + 1) * dt >= STAY.box || from === 0 || to === last) for (const [, o] of part) o.boxed = true;
+      }
+    }
+  }
+  /**
+   * The vehicles in the 3D road: averaged places, carried through gaps the tracker bridged, and only those
+   * that stay long enough to follow. One beside the road, such as traffic behind a barrier, has to stay longer.
+   */
+  things(track, id, warned, near, last) {
+    const { frames, dt } = this;
+    if (!track.length) return;
+    const cls = most(track.map(([, o]) => o.cls)), join = (a, b, u) => ({ x: mix(a.x, b.x, u), z: mix(a.z, b.z, u) });
+    for (const stay of stays(track, Math.round(MEMORY / dt))) {
+      // Averaged as seen in the picture (1 / distance), where a far vehicle's error is as small as a near one's,
+      // and over less time the nearer it is, so that a passing car is not drawn late
+      const path = fill(stay, join), around = k => median(path.slice(Math.max(0, k - near), k + near + 1).map(([, p]) => p.z));
+      const width = path.map((_, k) => Math.max(1, Math.round(near * clamp(around(k) / 30))));
+      const mean = (list, k) => { const w = list.slice(Math.max(0, k - width[k]), k + width[k] + 1); return w.reduce((s, v) => s + v, 0) / w.length; };
+      const smooth = list => [0, 1].reduce(l => l.map((_, k) => mean(l, k)), list);
+      const inv = smooth(path.map(([, p]) => 1 / Math.max(p.z, 1))), slope = smooth(path.map(([, p]) => p.x / Math.max(p.z, 1)));
+      const calm = path.map(([i], k) => [i, { x: slope[k] / inv[k], z: 1 / inv[k] }]);
+      for (const part of stays(calm.filter(([i, p]) => visible(p) > 0 || warned(i, id)), 0)) {
+        const [from, to] = [part[0][0], part.at(-1)[0]], off = median(part.map(([i, p]) => beside(p, frames[i].sides))) > 1.5;
+        const cut = !off && (from === 0 || to === last);    // on screen when the clip starts or ends
+        if ((to - from + 1) * dt < (off ? STAY.beside : STAY.road) && !cut && !part.some(([i]) => warned(i, id))) continue;
+        for (const [i, p] of part) {
+          const ease = Math.min(from === 0 ? 1 : (i - from + 1) * dt / EASE, to === last ? 1 : (to - i + 1) * dt / EASE, 1);
+          frames[i].things.push({ id, cls, ...p, alpha: warned(i, id) ? 1 : visible(p) * ease });
+        }
+      }
+    }
+  }
+  /** The same while the clip is still being analysed, from the past alone. */
+  follow({ objects, sides, level, lead }) {
+    const live = this.live ??= new Map(), step = 1 / 3;
+    for (const p of live.values()) p.missed++;
+    for (const o of objects.filter(placed)) {
+      const p = live.get(o.id) ?? live.set(o.id, { id: o.id, x: o.x, z: o.z, alpha: 0, seen: 0 }).get(o.id);
+      Object.assign(p, { cls: o.cls, x: mix(p.x, o.x, .5), z: mix(p.z, o.z, .5), missed: 0, seen: p.seen + 1 });
+    }
+    for (const p of live.values()) {
+      const wanted = level !== 'clear' && lead?.id === p.id ? 1 : p.seen > 4 && p.missed <= 4 && beside(p, sides) < 1.5 ? visible(p) : 0;
+      p.alpha += Math.max(-step, Math.min(step, wanted - p.alpha));
+      if (p.missed * this.dt > MEMORY) live.delete(p.id);
+    }
+    return [...live.values()].filter(p => p.alpha > 0).map(p => ({ ...p }));
+  }
   /** The next frame of a clip that is still being analysed: the road eases towards what was just seen. */
   add(frame) {
     const last = this.frames.at(-1)?.sides ?? PLAIN, now = sides(frame);
     frame.sides = sane(last.map((v, k) => v + .06 * ((now[k] ?? v) - v)));
+    frame.things = this.follow(frame);
     this.frames.push(frame);
   }
   get duration() { return Math.max(this.frames.length - 1, 1) * this.dt; }

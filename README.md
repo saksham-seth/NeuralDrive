@@ -25,9 +25,9 @@ against ground truth on public driving datasets.
 | **Time to collision** | 10% / 16% / 19% median error at 0–2 / 2–4 / 4–8 s | KITTI tracking, 21 drives, all closing vehicles | from the detector |
 | | 13% / 25% / 14% for vehicles in the lane | same | from the detector |
 | | 9% / 12% / 17% for all closing vehicles | same | labelled |
-| **Collision warning** | catches 23 of 26 events, with 18 false warnings in 13.3 minutes | KITTI tracking | from the detector |
+| **Collision warning** | catches 23 of 26 events, with 14 false warnings in 13.3 minutes | KITTI tracking | from the detector |
 | | catches the same number, with 6 false warnings | same | labelled |
-| **Tracking** | cars 69.9 HOTA, 78.0 MOTA; pedestrians 45.7 HOTA, 25.4 MOTA | KITTI tracking, middle 2:1 of the image | from the detector |
+| **Tracking** | cars 70.3 HOTA, 79.6 MOTA; pedestrians 48.3 HOTA, 41.7 MOTA | KITTI tracking, middle 2:1 of the image | from the detector |
 | **Detection** | 31.4 AP, 47.9 AP50 with no training on the dataset | Cityscapes, 500 images | from the detector |
 
 Two things to know when reading these numbers:
@@ -82,6 +82,10 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
   hidden behind something else: the box holds only the visible part, so it ends too high and grows as
   more comes into view, which looks like an approach. Setting such boxes aside, with thresholds
   chosen on Cityscapes, brought the 22 down to 18 without losing an event.
+- **Weak detections kept false tracks alive.** ByteTrack uses low-score boxes to carry a track through
+  gaps. Here they often kept it on a road sign, a beacon or a shop display instead of a person. Leaving
+  them out was chosen on half of the KITTI drives. On the other half it cut false warnings from 12 to 9
+  and raised pedestrian MOTA from 31 to 47. Over all drives, 18 false warnings became 14.
 - **Hidden wheels break the geometry.** When a wall or hedge hides a car's wheels, its box ends too
   high and the car reads too far away. These are 2.2% of vehicles, with a median error of 25%
   against 11% for the rest. Segmentation now flags them, and the tracker ignores their distance.
@@ -95,7 +99,7 @@ KITTI and Cityscapes into 90% intervals, which are then checked on cities left o
 | Pretrained, used as is | Built in this repository |
 |---|---|
 | D-FINE-M (detection) | Road-plane distance, online self-calibration, contact-point correction |
-| SegFormer-B2 (segmentation) | Tracker with Kalman filters on position and box size (association follows ByteTrack) |
+| SegFormer-B2 (segmentation) | Tracker with Kalman filters on position and box size |
 | MiDaS-small (depth view, display only) | Two-cue time to collision and the warning logic |
 | | Conformal distance intervals |
 | | Evaluation on Cityscapes, Cityscapes 3D, KITTI and KITTI tracking |
@@ -107,8 +111,8 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 
 ## Limitations
 
-- **False warnings are far too frequent for a product.** 18 in 13.3 minutes is about 80 an hour, and
-  about half of the warnings shown are false.
+- **False warnings are far too frequent for a product.** 14 in 13.3 minutes is about 60 an hour, and
+  four in ten of the warnings shown are false.
 - **KITTI contains no actual near-collisions.** Its 26 events are moments in normal traffic when
   something in the lane is within 2.5 s at constant speed.
 - **Without the field of view, distances are only relative.** The default guess of 90° reads 13%
@@ -117,9 +121,8 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
   KITTI recording days.
 - **The road is assumed flat.** Hills and hard braking shift the horizon faster than the
   calibration follows.
-- **People are tracked much less reliably than cars.** About four in ten of the person boxes match no
-  labelled pedestrian. Many follow road signs, beacons or shop displays that the detector itself is
-  unsure about.
+- **People are tracked much less reliably than cars.** About three in ten of the person boxes match no
+  labelled pedestrian.
 - **It runs offline**, at about 0.22 s per frame on an Apple M3 Pro.
 
 ## Try it
