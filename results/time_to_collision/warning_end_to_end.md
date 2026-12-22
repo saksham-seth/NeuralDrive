@@ -1,17 +1,17 @@
 # The collision warning end to end on KITTI tracking
 
-Generated 2026-12-22 17:29 UTC by `scripts/evaluate_kitti_fcw.py`. 21 training sequences, 8008 images at 10 Hz (13.3 min). Boxes from D-FINE, occluders from SegFormer, horizon and camera height estimated online; the labels are used only for scoring. Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`. In brackets: events and hits if objects that only cross the lane count as events too.
+Generated 2026-12-22 18:51 UTC by `scripts/evaluate_kitti_fcw.py`. 21 training sequences, 8008 images at 10 Hz (13.3 min). Boxes from D-FINE, occluders from SegFormer, horizon and camera height estimated online; the labels are used only for scoring. Events, hits and false warnings are defined as in `ttc_kitti_tracking.md`. In brackets: events and hits if objects that only cross the lane count as events too.
 
 ## Warning
 
 | Boxes | Field of view | Events | Hit | Median delay | Warnings shown | True | At true caution | False | False / hour |
 |---|---|---|---|---|---|---|---|---|---|
-| detector | given | 12 (26) | 11 (14) | +0.1 s | 27 | 10 | 3 | 14 | 62.9 |
-| detector | unknown | 12 (26) | 11 (14) | +0.1 s | 28 | 10 | 3 | 15 | 67.4 |
-| labelled | given | 12 (26) | 11 (15) | -0.1 s | 22 | 11 | 2 | 9 | 40.6 |
-| labelled + noise | given | 12 (26) | 11 (15) | -0.1 s | 32 | 10 | 4 | 18 | 81.1 |
-| labelled | unknown | 12 (26) | 11 (15) | -0.1 s | 21 | 11 | 2 | 8 | 36.1 |
-| labelled + noise | unknown | 12 (26) | 11 (15) | -0.1 s | 34 | 10 | 4 | 20 | 90.1 |
+| detector | given | 12 (26) | 11 (14) | +0.0 s | 28 | 11 | 2 | 15 | 67.4 |
+| detector | unknown | 12 (26) | 11 (14) | -0.1 s | 30 | 11 | 2 | 17 | 76.4 |
+| labelled | given | 12 (26) | 11 (15) | -0.2 s | 22 | 11 | 2 | 9 | 40.6 |
+| labelled + noise | given | 12 (26) | 11 (15) | -0.3 s | 29 | 10 | 3 | 16 | 72.1 |
+| labelled | unknown | 12 (26) | 11 (15) | -0.2 s | 21 | 11 | 2 | 8 | 36.1 |
+| labelled + noise | unknown | 12 (26) | 11 (15) | -0.2 s | 32 | 10 | 3 | 19 | 85.6 |
 
 ### Field of view given
 
@@ -19,28 +19,29 @@ Level shown per frame (rows: ground truth):
 
 | | clear | caution | warning |
 |---|---|---|---|
-| clear | 7016 | 353 | 386 |
-| caution | 64 | 58 | 22 |
-| warning | 7 | 12 | 90 |
+| clear | 7036 | 311 | 408 |
+| caution | 55 | 55 | 34 |
+| warning | 6 | 5 | 98 |
 
-False warnings (14):
+False warnings (15):
 
 | Drive | Frames | Shown | What was there |
 |---|---|---|---|
 | 0000 | 39-57 | bicycle at 6 m, TTC 1.9 s | no labelled object under the box |
-| 0000 | 151-153 | car at 16 m, TTC 1.8 s | Car, 17 m ahead, 1.5 m right of centre, mostly hidden, true TTC 2.5 s |
-| 0001 | 62-71 | car at 27 m, TTC 2.5 s | Car, 29 m ahead, 2.4 m right of centre, true TTC 2.5 s |
-| 0004 | 96-106 | person at 53 m, TTC 2.1 s | no labelled object under the box |
-| 0004 | 188-207 | person at 21 m, TTC 2.3 s | Cyclist, 27 m ahead, 2.3 m right of centre, true TTC 1.9 s |
-| 0007 | 2-14 | car at 8 m, TTC 1.0 s | Car, 9 m ahead, 2.1 m left of centre, true TTC 1.0 s |
-| 0007 | 100-117 | car at 34 m, TTC 2.4 s | no labelled object under the box |
-| 0007 | 120-132 | car at 15 m, TTC 1.6 s | Car, 20 m ahead, 2.9 m right of centre, mostly hidden, true TTC 2.2 s |
-| 0007 | 387-403 | car at 19 m, TTC 2.4 s | Car, 19 m ahead, 2.1 m right of centre, true TTC 2.2 s |
-| 0008 | 156-185 | person at 22 m, TTC 2.5 s | no labelled object under the box |
-| 0019 | 304-320 | person at 13 m, TTC 2.1 s | no labelled object under the box |
-| 0019 | 369-379 | person at 8 m, TTC 2.5 s | Pedestrian, 5 m ahead, 1.2 m left of centre, true TTC 6.9 s |
-| 0019 | 491-503 | bicycle at 10 m, TTC 1.6 s | no labelled object under the box |
-| 0019 | 804-814 | bicycle at 13 m, TTC 2.3 s | no labelled object under the box |
+| 0001 | 62-72 | car at 26 m, TTC 2.5 s | Car, 29 m ahead, 2.4 m right of centre, true TTC 2.5 s |
+| 0004 | 188-207 | person at 29 m, TTC 2.3 s | Cyclist, 27 m ahead, 2.3 m right of centre, true TTC 1.9 s |
+| 0007 | 5-14 | car at 6 m, TTC 0.7 s | Car, 6 m ahead, 2.2 m left of centre, true TTC 0.7 s |
+| 0007 | 95-133 | car at 43 m, TTC 2.3 s | no labelled object under the box |
+| 0007 | 151-164 | car at 24 m, TTC 2.5 s | Car, 23 m ahead, 2.2 m right of centre, true TTC 2.5 s |
+| 0007 | 387-397 | car at 19 m, TTC 2.5 s | Car, 19 m ahead, 2.1 m right of centre, true TTC 2.2 s |
+| 0007 | 520-529 | car at 17 m, TTC 2.2 s | Car, 17 m ahead, 2.5 m right of centre, mostly hidden, true TTC 2.2 s |
+| 0008 | 156-185 | person at 20 m, TTC 2.5 s | no labelled object under the box |
+| 0019 | 306-320 | person at 13 m, TTC 1.2 s | no labelled object under the box |
+| 0019 | 370-379 | person at 7 m, TTC 2.5 s | Pedestrian, 9 m ahead, 1.7 m left of centre, mostly hidden, true TTC 8.1 s |
+| 0019 | 471-486 | bicycle at 16 m, TTC 1.8 s | no labelled object under the box |
+| 0019 | 491-502 | bicycle at 10 m, TTC 1.8 s | no labelled object under the box |
+| 0019 | 504-515 | bicycle at 5 m, TTC 2.5 s | no labelled object under the box |
+| 0019 | 802-814 | bicycle at 14 m, TTC 2.3 s | no labelled object under the box |
 
 Missed events (1):
 
@@ -70,29 +71,31 @@ Level shown per frame (rows: ground truth):
 
 | | clear | caution | warning |
 |---|---|---|---|
-| clear | 7009 | 344 | 402 |
-| caution | 64 | 58 | 22 |
-| warning | 7 | 9 | 93 |
+| clear | 7033 | 285 | 437 |
+| caution | 57 | 52 | 35 |
+| warning | 6 | 4 | 99 |
 
-False warnings (15):
+False warnings (17):
 
 | Drive | Frames | Shown | What was there |
 |---|---|---|---|
 | 0000 | 39-57 | bicycle at 5 m, TTC 1.9 s | no labelled object under the box |
-| 0000 | 151-153 | car at 10 m, TTC 1.8 s | Car, 12 m ahead, 2.1 m right of centre, mostly hidden, true TTC 1.7 s |
-| 0001 | 62-71 | car at 23 m, TTC 2.5 s | Car, 29 m ahead, 2.4 m right of centre, true TTC 2.5 s |
-| 0002 | 113-126 | car at 37 m, TTC 1.3 s | no labelled object under the box |
-| 0004 | 96-106 | person at 44 m, TTC 2.1 s | no labelled object under the box |
-| 0004 | 188-207 | person at 18 m, TTC 2.3 s | Cyclist, 27 m ahead, 2.3 m right of centre, true TTC 1.9 s |
-| 0007 | 2-14 | car at 7 m, TTC 1.0 s | Car, 9 m ahead, 2.1 m left of centre, true TTC 1.0 s |
-| 0007 | 100-117 | car at 29 m, TTC 2.3 s | no labelled object under the box |
-| 0007 | 120-133 | car at 13 m, TTC 1.6 s | Car, 20 m ahead, 2.9 m right of centre, mostly hidden, true TTC 2.2 s |
-| 0007 | 387-403 | car at 16 m, TTC 2.4 s | Car, 19 m ahead, 2.1 m right of centre, true TTC 2.2 s |
-| 0008 | 156-185 | person at 19 m, TTC 2.5 s | no labelled object under the box |
-| 0019 | 304-320 | person at 12 m, TTC 2.1 s | no labelled object under the box |
-| 0019 | 369-379 | person at 6 m, TTC 2.5 s | Pedestrian, 5 m ahead, 1.2 m left of centre, true TTC 6.9 s |
-| 0019 | 491-503 | bicycle at 8 m, TTC 1.6 s | no labelled object under the box |
-| 0019 | 803-814 | bicycle at 11 m, TTC 2.5 s | no labelled object under the box |
+| 0001 | 62-72 | car at 22 m, TTC 2.5 s | Car, 29 m ahead, 2.4 m right of centre, true TTC 2.5 s |
+| 0002 | 113-126 | car at 36 m, TTC 1.3 s | no labelled object under the box |
+| 0004 | 188-207 | person at 25 m, TTC 2.3 s | Cyclist, 27 m ahead, 2.3 m right of centre, true TTC 1.9 s |
+| 0007 | 5-14 | car at 5 m, TTC 0.7 s | Car, 6 m ahead, 2.2 m left of centre, true TTC 0.7 s |
+| 0007 | 95-133 | car at 37 m, TTC 2.3 s | no labelled object under the box |
+| 0007 | 151-164 | car at 21 m, TTC 2.5 s | Car, 23 m ahead, 2.2 m right of centre, true TTC 2.5 s |
+| 0007 | 387-397 | car at 16 m, TTC 2.5 s | Car, 19 m ahead, 2.1 m right of centre, true TTC 2.2 s |
+| 0007 | 520-530 | car at 15 m, TTC 2.2 s | Car, 17 m ahead, 2.5 m right of centre, mostly hidden, true TTC 2.2 s |
+| 0008 | 156-185 | person at 18 m, TTC 2.5 s | no labelled object under the box |
+| 0015 | 75-84 | person at 6 m, TTC 2.3 s | Pedestrian, 10 m ahead, 2.3 m left of centre, true TTC 3.4 s |
+| 0019 | 306-320 | person at 11 m, TTC 1.2 s | no labelled object under the box |
+| 0019 | 369-379 | person at 7 m, TTC 2.5 s | Pedestrian, 5 m ahead, 1.2 m left of centre, true TTC 6.9 s |
+| 0019 | 471-486 | bicycle at 13 m, TTC 1.8 s | no labelled object under the box |
+| 0019 | 491-502 | bicycle at 9 m, TTC 1.8 s | no labelled object under the box |
+| 0019 | 504-516 | bicycle at 4 m, TTC 2.5 s | no labelled object under the box |
+| 0019 | 802-814 | bicycle at 12 m, TTC 2.2 s | no labelled object under the box |
 
 Missed events (1):
 
@@ -122,14 +125,14 @@ Closing objects, by true TTC. Available = share of labelled object-frames with a
 
 | Field of view | Objects | 0-2 s: avail / error / bias | 2-4 s | 4-8 s |
 |---|---|---|---|---|
-| given | vehicles | 93% / 10% / +9% (n=3488) | 83% / 16% / +12% (n=3580) | 57% / 19% / +11% (n=3180) |
-| given | vehicles, in the lane | 100% / 15% / +13% (n=88) | 86% / 24% / +23% (n=228) | 54% / 14% / +8% (n=499) |
-| given | people, cyclists | 66% / 21% / +20% (n=671) | 60% / 19% / +16% (n=1388) | 27% / 24% / +3% (n=2030) |
-| given | people, cyclists, in the lane | 72% / 19% / +19% (n=29) | 60% / 27% / +27% (n=227) | 18% / 18% / +11% (n=685) |
-| unknown | vehicles | 93% / 9% / +8% (n=3488) | 83% / 15% / +11% (n=3580) | 59% / 19% / +11% (n=3180) |
-| unknown | vehicles, in the lane | 100% / 17% / +13% (n=88) | 85% / 21% / +20% (n=228) | 57% / 14% / +9% (n=499) |
-| unknown | people, cyclists | 66% / 21% / +20% (n=671) | 59% / 18% / +15% (n=1388) | 27% / 23% / +2% (n=2030) |
-| unknown | people, cyclists, in the lane | 72% / 18% / +18% (n=29) | 59% / 23% / +23% (n=227) | 18% / 19% / +10% (n=685) |
+| given | vehicles | 93% / 8% / +6% (n=3488) | 85% / 12% / +7% (n=3580) | 62% / 15% / +7% (n=3180) |
+| given | vehicles, in the lane | 100% / 16% / +13% (n=88) | 90% / 18% / +15% (n=228) | 61% / 13% / +4% (n=499) |
+| given | people, cyclists | 64% / 20% / +19% (n=671) | 60% / 17% / +14% (n=1388) | 27% / 22% / +4% (n=2030) |
+| given | people, cyclists, in the lane | 72% / 18% / +18% (n=29) | 61% / 24% / +24% (n=227) | 19% / 16% / +9% (n=685) |
+| unknown | vehicles | 93% / 8% / +6% (n=3488) | 85% / 12% / +6% (n=3580) | 63% / 15% / +7% (n=3180) |
+| unknown | vehicles, in the lane | 100% / 16% / +13% (n=88) | 90% / 18% / +15% (n=228) | 61% / 13% / +4% (n=499) |
+| unknown | people, cyclists | 65% / 20% / +20% (n=671) | 59% / 16% / +14% (n=1388) | 27% / 21% / +3% (n=2030) |
+| unknown | people, cyclists, in the lane | 72% / 18% / +18% (n=29) | 61% / 20% / +20% (n=227) | 19% / 16% / +9% (n=685) |
 
 ## Distance to vehicles
 
@@ -137,5 +140,5 @@ Median error by true distance, on the tracked (filtered) range; share of labelle
 
 | Field of view | 0-10 m | 10-20 m | 20-40 m | 40+ m |
 |---|---|---|---|---|
-| given | 8%, bias +1% (100% of 1446) | 6%, bias +1% (99% of 3982) | 6%, bias +0% (95% of 7769) | 8%, bias +2% (95% of 5127) |
-| unknown | 15%, bias -15% (100% of 1446) | 14%, bias -14% (99% of 3982) | 14%, bias -14% (95% of 7769) | 14%, bias -12% (95% of 5127) |
+| given | 7%, bias -0% (100% of 1446) | 6%, bias +1% (99% of 3982) | 5%, bias +1% (95% of 7769) | 6%, bias +3% (95% of 5127) |
+| unknown | 16%, bias -15% (100% of 1446) | 14%, bias -14% (99% of 3982) | 14%, bias -13% (95% of 7769) | 13%, bias -12% (95% of 5127) |

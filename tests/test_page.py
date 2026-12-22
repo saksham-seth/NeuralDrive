@@ -12,13 +12,20 @@ pytestmark = pytest.mark.skipif(shutil.which('node') is None, reason='needs Node
 N = 60                                                    # frames, 10 a second
 
 
-def settle(tmp_path, tracks, warned=None, leads=None, road=(-5, 5, -5, 5), shape=1.2, cls='car', height=20):
+def car_box(x, z, shape, tall=1.5):
+    """The box of something `tall` metres high at (x, z), as the camera of these tests sees it."""
+    u, v, h = 256 + 256 * x / z, 100 + 256 * 1.4 / z, 256 * tall / z
+    return [u - shape * h / 2, v - h, u + shape * h / 2, v]
+
+
+def settle(tmp_path, tracks, warned=None, leads=None, road=(-5, 5, -5, 5), shape=1.2, cls='car', tall=1.5, unmeasured=(), box=None):
     """tracks = {id: {frame: (x, z)}}; returns per frame {id: thing in 3D} and the ids with a box.
     warned = (id, frames): the vehicle the warning is about; leads = {frame: id} while all is clear;
-    road: its edges near and far; shape: width over height of every box."""
+    road: its edges near and far; shape: width over height of every box; unmeasured: frames without a distance;
+    box: a function of the frame, instead of the box that fits the place."""
     frames = []
     for i in range(N):
-        objects = [{'id': k, 'cls': cls, 'box': [100 + i, 100, 100 + i + shape * height, 100 + height], 'x': t[i][0], 'z': t[i][1], 'bound': False}
+        objects = [{'id': k, 'cls': cls, 'box': box(i) if box else car_box(*t[i], shape, tall)} | ({} if i in unmeasured else {'x': t[i][0], 'z': t[i][1], 'bound': False})
                    for k, t in tracks.items() if i in t]
         on = warned and i in warned[1]
         lead = {'id': leads[i], 'cls': cls, 'z': tracks[leads[i]][i][1], 'ttc': None} if leads and i in leads else None
@@ -28,14 +35,14 @@ def settle(tmp_path, tracks, warned=None, leads=None, road=(-5, 5, -5, 5), shape
     (tmp_path / 'clip.mjs').write_text(CLIP_JS.read_text())
     (tmp_path / 'run.mjs').write_text(
         "import { Clip } from './clip.mjs';\nimport fs from 'fs';\nconst c = new Clip(JSON.parse(fs.readFileSync(0)));\n"
-        "const half = c.at(3.05);\nconst live = new Clip({ stride: 1, fps: 10, frames: [] });\n"
+        "const half = c.at(3.05);\nconst live = new Clip({ stride: 1, fps: 10, lane_half_width: 1.8, frames: [] });\n"
         "for (const f of JSON.parse(process.argv[2])) live.add(f);\n"
         "const show = f => f.things.map(o => [o.id, o]);\n"
         "console.log(JSON.stringify({ things: c.frames.map(show), live: live.frames.map(show), half: show(half),"
         " sides: c.frames.at(-1).sides, ahead: c.frames.map(f => f.lead?.id ?? null),"
         " boxes: c.frames.map(f => f.objects.filter(o => o.boxed).map(o => o.id)) }));")
-    out = subprocess.run(['node', 'run.mjs', json.dumps(frames)], cwd=tmp_path, input=json.dumps({'stride': 1, 'fps': 10, 'frames': frames}),
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(['node', 'run.mjs', json.dumps(frames)], cwd=tmp_path, input=json.dumps({'stride': 1, 'fps': 10, 'lane_half_width': 1.8, 'frames': frames}),
+                         capture_output=True, text=True, check=True, timeout=20).stdout
     out = json.loads(out)
     return out | {k: [dict(f) for f in out[k]] for k in ('things', 'live')} | {'half': dict(out['half'])}
 
@@ -109,8 +116,8 @@ def test_two_cars_are_never_drawn_inside_each_other(tmp_path):
 
 def test_a_van_is_not_drawn_as_a_lorry(tmp_path):
     track = {1: {i: (0.0, 20.0) for i in range(N)}}
-    assert {f[1]['cls'] for f in settle(tmp_path, track, cls='truck', height=24)['things']} == {'van'}      # 1.9 m
-    assert {f[1]['cls'] for f in settle(tmp_path, track, cls='truck', height=40)['things']} == {'truck'}    # 3.1 m
+    assert {f[1]['cls'] for f in settle(tmp_path, track, cls='truck', tall=1.9)['things']} == {'van'}
+    assert {f[1]['cls'] for f in settle(tmp_path, track, cls='truck', tall=3.1)['things']} == {'truck'}
 
 
 def test_the_road_keeps_its_width_and_bends_only_when_both_edges_do(tmp_path):
@@ -125,6 +132,52 @@ def test_a_car_crossing_close_in_front_is_the_one_ahead(tmp_path):
     assert [i for i, k in enumerate(out['ahead']) if k == 2] == [28, 29, 30, 31] and set(out['ahead']) == {1, 2}
 
 
+def test_one_that_has_crossed_is_no_longer_the_one_ahead(tmp_path):
+    crossing = {i: (-6 + 0.4 * i, 12.0) for i in range(50)}                        # in the lane from frame 11 to 19
+    out = settle(tmp_path, {1: crossing}, leads={i: 1 for i in range(11, 20)})
+    assert out['ahead'][15] == 1 and all(k is None for k in out['ahead'][23:])
+
+
+def test_the_one_ahead_does_not_flicker(tmp_path):
+    a, b = {i: (0.0, 50.0) for i in range(N)}, {i: (1.5, 52.0) for i in range(N)}
+    assert set(settle(tmp_path, {1: a, 2: b}, leads={i: 2 if i in (20, 21, 30) else 1 for i in range(N)})['ahead']) == {1}
+    assert set(settle(tmp_path, {1: a}, leads={i: 1 for i in range(N) if i not in (20, 21, 22)})['ahead']) == {1}
+    # Right before a warning too, and the moment before it does not hang the page
+    out = settle(tmp_path, {1: a, 2: b}, warned=(2, range(30, 50)), leads={i: 2 if i == 29 else 1 for i in range(30)})
+    assert out['ahead'] == [1] * 30 + [2] * 20 + [None] * 10
+
+
+def test_the_one_ahead_always_has_its_box(tmp_path):
+    far = {1: {i: (0.0, 90.0) for i in range(N)}}                                 # too small for a box of its own
+    assert not any(settle(tmp_path, far)['boxes'])
+    assert all(b == [1] for b in settle(tmp_path, far, leads={i: 1 for i in range(N)})['boxes'])
+
+
+def test_no_box_for_a_car_hidden_behind_another(tmp_path):
+    out = settle(tmp_path, {1: {i: (0.0, 10.0) for i in range(N)}, 2: {i: (0.3, 16.0) for i in range(N)}})
+    assert all(b == [1] for b in out['boxes'])
+
+
+def test_a_kerb_taken_for_a_car_is_not_drawn(tmp_path):
+    out = settle(tmp_path, {1: {i: (-4.0, 12.0) for i in range(N)}}, tall=0.4, shape=3)
+    assert not any(out['boxes']) and not span(out['things'], 1) and not span(out['live'], 1)
+
+
+def test_a_car_beside_us_is_drawn_in_its_own_lane(tmp_path):
+    # At (3.5, 7), 1.8 m wide and 4.2 m long: the box runs from the far end's inner corner to the near end's outer one
+    def beside(i):
+        left, right, foot = 256 + 256 * 2.6 / 11.2, 256 + 256 * 4.4 / 7, 100 + 256 * 1.4 / 7
+        return [left, foot - 55, right, foot]
+    out = settle(tmp_path, {1: {i: (3.0, 7.0) for i in range(N)}}, box=beside)       # 3.0: the middle of the box
+    assert all(f[1]['x'] == pytest.approx(3.5, abs=0.1) for f in out['things'])
+
+
+def test_a_car_beside_us_is_drawn_before_and_after_it_can_be_measured(tmp_path):
+    passing = {i: (3.5, 14 - 0.45 * i) for i in range(30)}
+    out = settle(tmp_path, {1: passing}, unmeasured=range(22, 30))
+    assert span(out['things'], 1)[-1] >= 27 and out['things'][26][1]['z'] == pytest.approx(2.3, abs=0.7)
+
+
 def test_the_page_bends_the_picture_as_the_pipeline_does(tmp_path):
     from models.lens import Lens
     (tmp_path / 'clip.mjs').write_text(CLIP_JS.read_text())
@@ -134,3 +187,10 @@ def test_the_page_bends_the_picture_as_the_pipeline_does(tmp_path):
     lens = Lens(250, 120, 256, -0.3)
     assert flat == pytest.approx(lens.flatten(40, 200)) and bent == pytest.approx(lens.distort(40, 200))
     assert plain == [40, 200]
+
+
+def test_a_caution_never_reads_like_a_warning(tmp_path):
+    (tmp_path / 'clip.mjs').write_text(CLIP_JS.read_text())       # a warning starts at 2.5 s
+    (tmp_path / 'run.mjs').write_text("import { seconds } from './clip.mjs';\nconsole.log([2.52, 2.5, 1.1, 3.94, 4].map(seconds).join());")
+    out = subprocess.run(['node', 'run.mjs'], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=20).stdout
+    assert out.strip() == '2.6 s,2.5 s,1.1 s,4.0 s,4.0 s'

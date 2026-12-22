@@ -37,18 +37,18 @@ class FPN(nn.Module):
         self.out_p5 = nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1)
 
     def forward(self, c3, c4, c5):
-        # Step 1: Convert all to 256 channels
+        # Convert all to 256 channels
         p3 = self.lat_c3(c3)   # [B, 48, 32, 64]  -> [B, 256, 32, 64]
         p4 = self.lat_c4(c4)   # [B, 136, 16, 32] -> [B, 256, 16, 32]
         p5 = self.lat_c5(c5)   # [B, 384, 8, 16]  -> [B, 256, 8, 16]
 
-        # Step 2: Top-down pathway - flow information from deep to shallow
+        # Top-down pathway - flow information from deep to shallow
         # Upsample p5 to match p4's size, then add them element-wise
         p4 = p4 + F.interpolate(p5, size=p4.shape[-2:], mode='nearest')
         # Now upsample the enriched p4 to match p3's size, then add
         p3 = p3 + F.interpolate(p4, size=p3.shape[-2:], mode='nearest')
 
-        # Step 3: Smooth each level with a 3x3 conv
+        # Smooth each level with a 3x3 conv
         p3 = self.out_p3(p3)
         p4 = self.out_p4(p4)
         p5 = self.out_p5(p5)

@@ -6,7 +6,7 @@ from data.class_info import DET_STRIDES, DET_SCALE_RANGES, NUM_DET_CLASSES
 
 
 # -------------------------------------------------------
-# Segmentation loss (unchanged from Step 3)
+# Segmentation loss
 # -------------------------------------------------------
 
 def seg_loss(pred_logits, targets):
@@ -14,7 +14,7 @@ def seg_loss(pred_logits, targets):
 
 
 # -------------------------------------------------------
-# Detection losses (new in Step 4)
+# Detection losses
 # -------------------------------------------------------
 
 def focal_loss(pred_logits, targets, alpha=0.25, gamma=2.0):
@@ -282,7 +282,7 @@ def compute_detection_loss(cls_outs, reg_outs, ctr_outs,
 
 
 # -------------------------------------------------------
-# Kendall multi-task loss weighting (new in Step 4)
+# Kendall multi-task loss weighting
 # -------------------------------------------------------
 
 class KendallLoss(nn.Module):

@@ -9,9 +9,11 @@ its reported distance go UP.
 import numpy as np
 import pytest
 
+from inference.pipeline import WarningPipeline
 from models.geometry import (
     MAX_RANGE_M, MIN_RANGE_M, CONTACT_OFFSET_M, CameraModel, HoodEstimator, HorizonEstimator,
     compute_crop, contact_offset_m, contact_visible, covered_share,
+    hood_outline,
 )
 from models.prediction.trajectory import TrajectoryPredictor
 
@@ -182,6 +184,55 @@ def test_tilted_camera_is_found_and_ranges_agree_on_both_sides(cam, tilt):
     assert errors[True] < 0.05 < errors[False]
 
 
+def _hill(cam, i):
+    """The camera's horizon in frame i: from frame 100 on the road rises, 5 rows within half a second."""
+    return cam.horizon_v + 5.0 * min(1.0, max(0.0, (i - 100) / 5))
+
+
+def _drive(cam, frames, seed=4):
+    """Per frame the boxes of three cars at 15, 28 and 45 m, with the horizon of _hill."""
+    rng = np.random.default_rng(seed)
+    for i in range(frames):
+        now = CameraModel(**{**cam.__dict__, 'horizon_v': _hill(cam, i)})
+        boxes = [_project_car(now, z, x=x) for z, x in ((15.0, -3.5), (28.0, 0.0), (45.0, 3.5))]
+        yield [{'class_name': 'car', 'class_id': 13, 'confidence': 0.9, 'box': [v + rng.normal(0, 0.2) for v in b]} for b in boxes]
+
+
+def test_horizon_follows_a_hill_in_a_video_only(cam):
+    """Regression (vid1): 200 boxes look back over seconds, and a car that kept its distance went from 41 to 26 m."""
+    video, long = (HorizonEstimator(cam.horizon_v, cam.height_m, fit_height=True) for _ in range(2))
+    for i, dets in enumerate(_drive(cam, 112)):
+        follows, slow = video.update(dets, dt=0.1), long.update(dets)
+    assert abs(follows - _hill(cam, 111)) < 1.2 < 3.5 < abs(slow - _hill(cam, 111))
+
+
+def test_a_hill_is_not_read_as_motion(cam):
+    """All three cars keep their distance: the horizon's own movement must not become a closing speed."""
+    pipe = WarningPipeline(hfov_deg=90.0, cam_height_m=cam.height_m, contact_offset=False)
+    pipe.reset(frame_dt=0.1)
+    for i, dets in enumerate(_drive(cam, 130)):
+        tracked, _, _ = pipe.track_frame(dets, None, 1080, 1920)
+        if i > 100:
+            for d, z in zip(sorted(tracked, key=lambda d: d['world_z']), (15.0, 28.0, 45.0)):
+                assert d['world_z'] == pytest.approx(z, rel=0.15) and abs(d['velocity']) < 0.12 * z
+
+
+def test_a_look_ahead_calibrates_the_first_frame(cam):
+    """Mounted 0.5 m higher than assumed and pointing down: known from other frames of the video, not guessed."""
+    real = CameraModel(**{**cam.__dict__, 'height_m': 1.85, 'horizon_v': cam.horizon_v - 30})
+    rng = np.random.default_rng(5)
+    preview = [[{'class_name': 'car', 'class_id': 13, 'confidence': 0.9, 'box': _project_car(real, rng.uniform(8, 50), x=x)}
+                for x in (-7, -3.5, 0, 3.5, 7)] for _ in range(8)]
+    # A person: a car would give its own distance away by its height
+    first = [{'class_name': 'person', 'class_id': 11, 'confidence': 0.9, 'box': _project_car(real, 15.0, width_m=0.6, height_m=1.7)}]
+    z = {}
+    for name, frames in (('cold', ()), ('warm', preview)):
+        pipe = WarningPipeline(hfov_deg=90.0, cam_height_m=1.35, contact_offset=False)
+        pipe.reset(frame_dt=0.1, preview=frames)
+        z[name] = pipe.track_frame([dict(d) for d in first], None, 1080, 1920)[0][0]['world_z']
+    assert z['warm'] == pytest.approx(15.0, rel=0.05) and abs(z['cold'] - 15.0) > 4
+
+
 def test_level_camera_keeps_a_level_horizon(cam):
     est = HorizonEstimator(cam.horizon_v, cam.height_m, fit_height=True)
     est.update([d for _, d in _tilted_traffic(cam, 0.0)])
@@ -306,6 +357,33 @@ def test_hood_needs_to_be_seen_in_half_the_frames():
     for k in range(4):
         hood.update([[0, 150, 511, 255]])
     assert hood.row == pytest.approx(150.0)
+
+
+def _hood_depth(edge):
+    """Inverse depth of a road seen over a hood whose first row per column is `edge`."""
+    rows = np.arange(256)[:, None]
+    return np.where(rows >= edge[None], 900.0, 2.0 * np.maximum(rows - 100, 2)).astype(np.float32)
+
+
+def test_hood_outline_follows_its_edge():
+    across = np.linspace(-1, 1, 512)
+    edge = 170 + 40 * across ** 2
+    assert np.abs(hood_outline(_hood_depth(edge), 170) - edge).max() < 3
+    assert hood_outline(_hood_depth(np.full(512, 300.0)), 170) is None            # no step anywhere: no outline
+
+
+def test_hood_outline_reaches_up_to_a_scoop_the_depth_misses():
+    outline = hood_outline(_hood_depth(np.full(512, 180.0)), 130)                 # the detector's box starts at 130
+    assert outline[256] == pytest.approx(130, abs=2) and outline[[5, 506]] == pytest.approx([180, 180], abs=2)
+
+
+def test_wheels_beside_the_hood_are_visible():
+    """An overtaking car: its box ends below the hood's highest row, but beside the hood, on the road."""
+    pipe = WarningPipeline()
+    pipe.reset(frame_dt=0.1, outline=170 + 60 * np.abs(np.linspace(-1, 1, 512)))
+    beside, behind = [60, 120, 150, 185], [200, 120, 300, 185]
+    assert contact_visible(beside, pipe._hood_under(beside, 170)) and not contact_visible(beside, 170)
+    assert not contact_visible(behind, pipe._hood_under(behind, 170))
 
 
 def test_contact_visible():

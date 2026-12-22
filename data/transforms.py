@@ -6,7 +6,7 @@ import torchvision.transforms as T
 
 
 # -------------------------------------------------------
-# Original transforms from Step 3 (unchanged)
+# Segmentation only
 # -------------------------------------------------------
 
 class TrainTransform:
@@ -62,7 +62,7 @@ class ValTransform:
 
 
 # -------------------------------------------------------
-# New transforms with bounding box support (Step 4)
+# With bounding boxes
 # -------------------------------------------------------
 
 def _transform_boxes(boxes, scale, crop_top, crop_left, crop_h, crop_w,
@@ -86,22 +86,22 @@ def _transform_boxes(boxes, scale, crop_top, crop_left, crop_h, crop_w,
 
     b = boxes.copy()
 
-    # Step 1: Scale coordinates
+    # Scale coordinates
     b = b * scale
 
-    # Step 2: Shift by crop offset
+    # Shift by crop offset
     b[:, 0] -= crop_left   # x1
     b[:, 1] -= crop_top    # y1
     b[:, 2] -= crop_left   # x2
     b[:, 3] -= crop_top    # y2
 
-    # Step 3: Clip to crop boundaries
+    # Clip to crop boundaries
     b[:, 0] = np.clip(b[:, 0], 0, crop_w)
     b[:, 1] = np.clip(b[:, 1], 0, crop_h)
     b[:, 2] = np.clip(b[:, 2], 0, crop_w)
     b[:, 3] = np.clip(b[:, 3], 0, crop_h)
 
-    # Step 4: Flip x coordinates if the image was flipped
+    # Flip x coordinates if the image was flipped
     if flipped:
         x1_new     = crop_w - b[:, 2]
         x2_new     = crop_w - b[:, 0]
@@ -119,7 +119,7 @@ def _transform_boxes(boxes, scale, crop_top, crop_left, crop_h, crop_w,
 class TrainTransformDet:
     """
     Same augmentations as TrainTransform but also transforms bounding boxes.
-    Used in Step 4 for joint segmentation + detection training.
+    Used for joint segmentation + detection training.
     """
 
     def __init__(self, crop_size=(256, 512)):

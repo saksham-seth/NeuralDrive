@@ -1,6 +1,6 @@
 # The tracker on KITTI tracking
 
-Generated 2026-12-22 15:52 UTC by `scripts/evaluate_kitti_tracking.py`: 21 drives, D-FINE's boxes, the middle 2:1 part of the image. HOTA, DetA, AssA, MOTA and IDF1 in %.
+Generated 2026-12-22 18:52 UTC by `scripts/evaluate_kitti_tracking.py`: 21 drives, D-FINE's boxes, the middle 2:1 part of the image. HOTA, DetA, AssA, MOTA and IDF1 in %.
 
 ## Cars
 
@@ -12,7 +12,7 @@ Generated 2026-12-22 15:52 UTC by `scripts/evaluate_kitti_tracking.py`: 21 drive
 | Same boxes, perfect identities | 72.8 | 67.2 | 79.8 | 80.4 | 90.1 | 0 | 206 | 365 of 489 | 25 |
 | With low-score boxes, as before | 69.9 | 66.3 | 74.5 | 78.0 | 84.6 | 140 | 187 | 372 of 489 | 26 |
 | Without enlarging small boxes to match them | 69.9 | 67.2 | 73.7 | 79.5 | 84.1 | 166 | 203 | 366 of 489 | 27 |
-| Without predicting where a box will be | 70.3 | 66.9 | 74.7 | 79.0 | 85.7 | 199 | 211 | 363 of 489 | 25 |
+| Without predicting where a box will be | 70.3 | 66.9 | 74.7 | 79.1 | 85.7 | 194 | 210 | 362 of 489 | 25 |
 | Without picking up objects lost for up to 1.5 s | 69.9 | 67.2 | 73.6 | 79.6 | 84.1 | 156 | 191 | 366 of 489 | 28 |
 | Without the last three | 69.2 | 67.1 | 72.4 | 79.1 | 82.9 | 243 | 223 | 362 of 489 | 27 |
 
@@ -31,7 +31,7 @@ Id switches: 40 old id moved to a neighbour, 9 two tracks on the object, 16 old 
 |---|---|---|---|---|---|---|---|---|---|
 | The tracker | 48.3 | 43.9 | 54.8 | 41.7 | 65.2 | 96 | 335 | 87 of 152 | 12 |
 | Same boxes, perfect identities | 50.4 | 44.1 | 59.4 | 42.9 | 72.4 | 0 | 399 | 87 of 152 | 11 |
-| With low-score boxes, as before | 45.7 | 39.7 | 54.2 | 25.4 | 60.6 | 105 | 322 | 90 of 152 | 11 |
+| With low-score boxes, as before | 45.7 | 39.7 | 54.1 | 25.4 | 60.6 | 105 | 322 | 90 of 152 | 11 |
 | Without enlarging small boxes to match them | 48.3 | 44.2 | 54.5 | 42.4 | 64.7 | 101 | 329 | 88 of 152 | 13 |
 | Without predicting where a box will be | 46.0 | 43.6 | 49.9 | 40.5 | 61.6 | 151 | 347 | 85 of 152 | 12 |
 | Without picking up objects lost for up to 1.5 s | 47.6 | 44.2 | 53.0 | 42.9 | 63.2 | 114 | 326 | 85 of 152 | 12 |

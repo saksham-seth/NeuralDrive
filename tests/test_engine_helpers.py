@@ -1,8 +1,11 @@
 """
-Tests for the engine's text summary (inference/engine.py).
+Tests for the engine's text summary and depth view (inference/engine.py).
 These import the engine module but load no model weights.
 """
-from inference.engine import _get_scene_summary
+import numpy as np
+import pytest
+
+from inference.engine import DriveEngine, _get_scene_summary
 from inference.fcw import ForwardCollisionWarning
 from models.geometry import box_edge_sigma_px
 
@@ -43,3 +46,29 @@ def test_box_edge_error_grows_with_box_height():
     small, big = box_edge_sigma_px([0, 0, 20, 8]), box_edge_sigma_px([0, 0, 120, 80])
     assert 0.5 <= small < 0.8
     assert big > 4 * small
+
+
+def _depth_engine():
+    engine = DriveEngine.__new__(DriveEngine)
+    engine._depth, engine._depth_scale, engine._depth_alpha, engine._depth_held = None, 400.0, 0.6, False
+    return engine
+
+
+def test_depth_view_does_not_flicker():
+    """The network's scale jumps from frame to frame; the scene stays as it is."""
+    engine = _depth_engine()
+    scene = np.linspace(0, 400, 256 * 512, dtype=np.float32).reshape(256, 512)
+    shown = [engine._steady_depth(scene * k, None).mean() for k in (1.0, 1.5, 0.8, 1.2, 1.0)]
+    assert np.ptp(shown) < 0.03 and shown[0] == pytest.approx(0.5, abs=0.02)
+
+
+def test_depth_view_waits_for_a_second_frame_before_it_jumps():
+    engine = _depth_engine()
+    scene = np.linspace(0, 400, 256 * 512, dtype=np.float32).reshape(256, 512)
+    wrong = scene.copy()
+    wrong[60:160] = 390.0
+    first = engine._steady_depth(scene, None)
+    once = engine._steady_depth(wrong, None)
+    assert np.abs(once - first).max() < 0.1
+    twice = engine._steady_depth(wrong, None)
+    assert np.abs(twice - first).max() > 0.3

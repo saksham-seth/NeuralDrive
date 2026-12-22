@@ -63,9 +63,9 @@ def test_iter_video_reports_progress_and_returns_what_process_video_does(tmp_pat
     w.release()
 
     class Engine:
-        def measure_bend(self, frames):
+        def look_ahead(self, frames):
             self.looked_at = len(frames)
-            return -0.1
+            return {'bend': -0.1}
 
         def reset(self, frame_dt, bend):
             self.dt, self.bend, self.n = frame_dt, bend, 0

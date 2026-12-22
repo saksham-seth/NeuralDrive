@@ -22,7 +22,7 @@ import numpy as np
 
 from inference.fcw import IN_PATH_HALF_WIDTH_M, WARNING_TTC_S, CAUTION_TTC_S, agreed_ttc, in_path
 from inference.video import encode, source_frames, video_fps
-from models.geometry import MODEL_H, MODEL_W, compute_crop
+from models.geometry import EGO_ZONE_LABEL, MODEL_H, MODEL_W, compute_crop
 from models.lens import Lens
 
 SCENE_W, SCENE_H = 1536, 768
@@ -39,9 +39,10 @@ CLASS_GROUPS = {
     'vehicle':    ((214, 73, 73), (13, 14, 15, 16, 17, 18)),
     'person':     ((255, 255, 255), (11, 12)),
 }
-_CLASS_RGB = np.zeros((256, 3), np.uint8)          # 255, the ego zone, stays black
+_CLASS_RGB = np.zeros((256, 3), np.uint8)
 for _rgb, _ids in CLASS_GROUPS.values():
     _CLASS_RGB[list(_ids)] = _rgb
+_CLASS_RGB[EGO_ZONE_LABEL] = CLASS_GROUPS['road'][0]    # the page cuts our own car out; this keeps the cut's edge clean
 
 
 def _ramp(*stops):
@@ -57,6 +58,7 @@ _UNSURE_RGB = _ramp((42, 46, 45), (255, 199, 44))
 # Distances at which the road's edges are measured, and how much a new frame moves them
 ROAD_Z = (5, 7, 9, 12, 15, 20, 25, 30, 40, 50)
 ROAD_ALPHA = 0.15
+OUTLINE_POINTS = 65       # of our own hood, evenly across the picture
 
 
 def _scene(rgb, w, h):
@@ -120,7 +122,7 @@ class ClipPacker:
     edges are smoothed over time)."""
 
     def __init__(self):
-        self.edges = {}
+        self.edges, self.started = {}, False
 
     def _road(self, result):
         """[[z, left, right], ...]. An edge that is out of view near the car
@@ -153,11 +155,16 @@ class ClipPacker:
             objects.append(o)
         lead = None if fcw['track_id'] is None else {
             'id': fcw['track_id'], 'cls': fcw['class_name'], 'z': _num(fcw['range_m']), 'ttc': _num(fcw['ttc_s'])}
-        return {'level': fcw['level'], 'lead': lead, 'objects': objects, 'road': self._road(result),
-                'hood': _num(result['ego_row'], 1),
-                'cam': {'f': _num(cam['f']), 'cx': _num(cam['cx']), 'horizon': _num(cam['horizon_v']),
-                        'height': _num(cam['height_m'], 3), 'tilt': _num(cam['tilt'], 4),
-                        'cy': _num(cam['cy']), 'bend': _num(cam['bend']), 'known': int(cam['height_known'])}}
+        frame = {'level': fcw['level'], 'lead': lead, 'objects': objects, 'road': self._road(result),
+                 'hood': _num(result['ego_row'], 1),
+                 'cam': {'f': _num(cam['f']), 'cx': _num(cam['cx']), 'horizon': _num(cam['horizon_v']),
+                         'height': _num(cam['height_m'], 3), 'tilt': _num(cam['tilt'], 4),
+                         'cy': _num(cam['cy']), 'bend': _num(cam['bend']), 'known': int(cam['height_known'])}}
+        if not self.started and result.get('outline') is not None:       # the hood does not move: once is enough
+            at = np.linspace(0, MODEL_W - 1, OUTLINE_POINTS).round().astype(int)
+            frame['outline'] = [_num(v, 1) for v in result['outline'][at]]
+        self.started = True
+        return frame
 
 
 def clip_info(fps, stride, hfov_deg, hfov_known, source_size):

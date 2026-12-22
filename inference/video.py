@@ -10,7 +10,7 @@ import subprocess
 # one-minute upload at ~1 Hz, too slow for the range and scale filters.
 TARGET_HZ = 10.0
 MAX_FRAMES = 150          # 15 s at 10 Hz; longer videos are cut, not thinned
-LENS_FRAMES = 8           # looked at first, to find how much the lens bends the picture
+LENS_FRAMES = 8           # looked at first, for the lens, the hood and a first calibration
 
 
 def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
@@ -45,11 +45,11 @@ def iter_video(video_path, engine, max_frames=MAX_FRAMES, target_hz=TARGET_HZ):
     total    = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     stride, n_to_proc = sampling(src_fps, total, target_hz, max_frames)
 
-    bend = engine.measure_bend(list(spread_frames(cap, stride * n_to_proc, LENS_FRAMES)))
+    ahead = engine.look_ahead(list(spread_frames(cap, stride * n_to_proc, LENS_FRAMES)))
     cap.release()
     cap = cv2.VideoCapture(video_path)
     # Seconds between processed frames: needed to turn per-frame motion into m/s
-    engine.reset(frame_dt=stride / src_fps, bend=bend)
+    engine.reset(frame_dt=stride / src_fps, **ahead)
     results   = []
     frame_num = 0
 

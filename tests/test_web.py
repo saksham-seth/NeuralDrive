@@ -49,6 +49,13 @@ def test_packed_frame_is_json_and_agrees_with_the_result():
     assert o['ttc'] == 5.2                               # the later of the two cues, as in the warning
 
 
+def test_the_hoods_outline_comes_with_the_first_frame_only():
+    packer, result = ClipPacker(), _result() | {'outline': np.linspace(150, 200, 512)}
+    first, second = packer.pack(result), packer.pack(result)
+    assert first['outline'][0] == 150 and first['outline'][-1] == 200 and 'outline' not in second
+    assert 'outline' not in ClipPacker().pack(_result())
+
+
 def test_object_without_a_distance_has_none():
     o = ClipPacker().pack(_result(detections=[_car(range_valid=False)]))['objects'][0]
     assert 'z' not in o and 'ttc' not in o

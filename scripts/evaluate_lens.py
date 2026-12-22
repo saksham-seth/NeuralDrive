@@ -141,7 +141,7 @@ def sample_clips():
     for path in sorted(glob.glob('demo/sample_clips/*.mp4')):
         cap = cv2.VideoCapture(path)
         stride, n = sampling(cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), max_frames=MAX_FRAMES)
-        out[os.path.basename(path)] = engine.measure_bend(list(spread_frames(cap, stride * n, LENS_FRAMES)))
+        out[os.path.basename(path)] = engine.look_ahead(list(spread_frames(cap, stride * n, LENS_FRAMES)))['bend']
     return out
 
 

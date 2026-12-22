@@ -1,4 +1,4 @@
-import { Clip, metres } from './clip.js';
+import { Clip, metres, seconds } from './clip.js';
 import { KEYS, Scene } from './scene.js';
 import { Timeline } from './timeline.js';
 import { World } from './world.js';
@@ -24,19 +24,20 @@ function draw() {
   const frame = state.frame = live ? clip.frames.at(-1) : clip.at(t), focus = state.hover.id ?? state.pinned;
   const picture = live ? live.still : video.readyState > 1 && video;          // nothing to draw on until it has loaded
   if (picture) scene.draw(frame, clip, picture, focus); else scene.clear();
+  sign(frame);
+  world.above = $('sign').offsetTop + $('sign').offsetHeight + 24;      // the road starts below the sign
   world.draw(frame, clip, focus);
   timeline.draw(clip, live ? (clip.frames.length - 1) * clip.dt : t, live ? Math.max(1, live.total - 1) * clip.dt : undefined);
-  sign(frame);
   detail(scene.view === 'camera' ? frame : null, focus);
 }
 
 function sign(frame) {
   if (!frame) return;
-  const { level } = frame, lead = frame.shown ?? frame.lead, closing = level !== 'clear' && lead?.ttc != null;
+  const { level } = frame, lead = frame.shown ?? frame.lead, closing = level !== 'clear' && lead?.ttc != null && lead.ttc <= state.clip.caution_ttc;   // a level is held for a second
   $('sign').dataset.level = level;
   $('sign-title').textContent = level[0].toUpperCase() + level.slice(1);
-  $('sign-value').textContent = closing ? `${lead.ttc.toFixed(1)} s` : lead ? metres(lead.z) : '';
-  $('sign-note').textContent = closing ? `to collision with the ${lead.cls} ${metres(lead.z)} ahead` : lead ? `to the ${lead.cls} ahead` : 'Nothing ahead in the lane';
+  $('sign-value').textContent = closing ? seconds(lead.ttc) : lead ? metres(lead.z) : '';
+  $('sign-note').textContent = closing ? `to collision with the ${lead.cls} ${metres(lead.z)} ahead` : lead ? `to the ${lead.cls} ahead` : 'Nothing ahead';
 }
 
 function detail(frame, id) {
@@ -49,7 +50,7 @@ function detail(frame, id) {
     if (o.between) rows.push(['90% between', `${Math.round(o.between[0])} and ${Math.round(o.between[1])} m`]);
   } else rows.push(['Distance', 'unknown']);
   if (o.vz != null) rows.push([o.vz < 0 ? 'Closing at' : 'Pulling away at', `${Math.abs(o.vz).toFixed(1)} m/s`]);
-  if (o.ttc != null) rows.push(['To collision', `${o.ttc.toFixed(1)} s`]);
+  if (o.ttc != null) rows.push(['To collision', seconds(o.ttc)]);
   const make = (tag, text, name) => Object.assign(document.createElement(tag), { textContent: text, className: name ?? '' });
   box.replaceChildren(make('dt', o.cls[0].toUpperCase() + o.cls.slice(1), 'name'), ...rows.flatMap(([k, v]) => [make('dt', k), make('dd', v)]));
   const s = scene.s, W = $('scene').clientWidth, H = $('scene').clientHeight, w = box.offsetWidth, h = box.offsetHeight;

@@ -36,6 +36,10 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   cars on one side of the picture sit lower than cars just as far away on the other. `m` is fitted
   together with the line above, and used only if it brings the cars at least 15% closer to it. See
   [Camera tilt](#camera-tilt).
+- **Pitch.** The nose of a car dips when it brakes and rises on a bump, and the horizon moves with it. In a
+  video, the horizon therefore also follows the cars seen in the last 0.2 s: with the camera height known,
+  each car's box height says where the horizon has to be. Their weighted median is averaged with the
+  horizon of the long fit. See [Pitch](#pitch).
 - **Contact offset.** The bottom of a detector's box is the lowest visible point (tyre contact,
   bumper underside), which lies behind the nearest corner. The distance is shortened by a fixed
   amount per class, fitted on Cityscapes 3D train: 0.69 m for cars, 1.04 m for trucks, 1.56 m for
@@ -46,6 +50,8 @@ Z = f · h_cam / (y_b − v_horizon)          X = (u − c_x) · Z / f
   eight frames: most long edges in a street are straight, so `b` is the value that makes them straightest.
   The edges of vehicles and of the camera car's hood are left out. Every box is then moved to
   where a camera without distortion would have seen it. See [Lens distortion](#lens-distortion).
+- **The first frames.** The demo has the whole clip, so the eight frames looked at for the lens also give a first
+  horizon and camera height, and the outline of the hood. The evaluations on KITTI start with nothing known.
 - **Focal length** is the one quantity that must be supplied, as a horizontal field of view. Without
   it, 90° is assumed. A wrong value scales every distance by the same factor: −13% on KITTI's
   81.5° lens, −55% on Cityscapes' 48.7° lens.
@@ -146,6 +152,29 @@ until a level horizon fits them better. Without the second part it was switched 
 cars in view happened to fit both. The rule was chosen on the Cityscapes training cities with the boxes
 tilted by up to 2.4° on purpose, where it cut the error from 17.5% to 10.6% and the switching to under a
 third.
+
+#### Pitch
+
+At 40 m, one row of the 256-row frame is 5% of the distance on KITTI. The line fitted to the last 200 car boxes
+gives the average horizon. The real one, by KITTI's 3D labels, typically moves by 2 rows within a second, and in a
+tenth of all seconds by more than 5. All distances in the picture then shift together, which also looks like speed.
+
+How fast old boxes fade, and how much car heights are assumed to vary, were chosen on the even-numbered drives of
+KITTI tracking by the error of the distance: 0.2 s and 5%, out of ten settings. The odd-numbered
+drives are the check. Detector boxes, true field of view:
+
+| Drives | Horizon | Distance error, 0–10 / 10–20 / 20–40 / 40+ m | More than 25% off | Speed error at 40+ m | TTC error | Events | False warnings |
+|---|---|---|---|---|---|---|---|
+| Even (chosen on) | long fit only | 8.9% / 5.6% / 5.1% / 6.8% | 8.2% | 2.5 m/s | 14% | 2 of 2 | 5 |
+| | follows the pitch | 8.5% / 4.9% / 4.6% / 6.0% | 4.8% | 1.6 m/s | 13% | 2 of 2 | 3 |
+| **Odd (tested on)** | long fit only | 7.2% / 6.6% / 7.8% / 9.8% | 9.3% | 3.6 m/s | 11% | 9 of 10 | 9 |
+| | **follows the pitch** | **6.4% / 6.1% / 6.2% / 6.4%** | **5.4%** | **2.0 m/s** | **8%** | **9 of 10** | **12** |
+
+Distances, speeds and times are better on both halves. False warnings went down on one and up on
+the other, from 14 to 15 in all. Two things limit it: with no car in view the horizon stays where the long fit
+has it, and single images, as in the two tables of distances here, show no motion to follow.
+
+`scripts/study_pitch.py`, with every setting, in [`results/distance/pitch.md`](../results/distance/pitch.md).
 
 #### Lens distortion
 
@@ -277,24 +306,24 @@ number of object-frames in brackets.
 
 | TTC from | Truth 0–2 s (3,425) | 2–4 s (3,499) | 4–8 s (3,132) |
 |---|---|---|---|
-| Range rate (range filter) | 94% / 17% / +3% | 85% / 22% / +6% | 70% / 32% / −3% |
+| Range rate (range filter) | 94% / 15% / +1% | 87% / 19% / +6% | 75% / 25% / −2% |
 | Box expansion (scale filter) | 90% / 4% / +1% | 80% / 5% / +2% | 53% / 8% / +1% |
-| **Both, the later one (what the warning uses)** | **88% / 9% / +6%** | **76% / 12% / +10%** | **47% / 16% / +9%** |
-| Same, with box noise | 88% / 14% / +10% | 75% / 20% / +14% | 45% / 26% / +14% |
-| Both, vehicles in the lane only | 97% / 16% / +1% (87) | 78% / 21% / +19% (225) | 47% / 12% / +1% (495) |
+| **Both, the later one (what the warning uses)** | **89% / 8% / +5%** | **77% / 10% / +8%** | **51% / 15% / +7%** |
+| Same, with box noise | 88% / 12% / +8% | 75% / 18% / +12% | 47% / 23% / +10% |
+| Both, vehicles in the lane only | 97% / 11% / +1% (87) | 81% / 16% / +13% (225) | 49% / 14% / 0% (495) |
 
 ![Estimated against true time to collision on KITTI tracking, for distance over closing speed, box growth and both](assets/ttc_kitti.png)
 
 *"Range rate" is distance over closing speed and "box expansion" is box growth. The dashed line is a perfect estimate.*
 
-- **TTC barely depends on the camera calibration.** Box growth gives identical numbers with the true
-  road plane, self-calibration and a guessed field of view. The combined TTC moves by at most
-  2 points.
-- **Box growth is the better cue**, by 4–5 times at short TTC. Taking the later of the two makes the
-  combined TTC 6–10% late on average.
-- **Vehicles in the lane** are fewer and harder: the error at 0–2 s is 16% rather than 9%.
-- **Objects that are not closing** (4,599 vehicle frames) got a TTC under 4 s in 0% of frames, against
-  1% with distance over closing speed alone.
+- **TTC does not need the field of view.** Box growth gives identical numbers with any calibration, and the
+  combined TTC moves by at most 1 point when the field of view is guessed. With the road plane fitted to a
+  drive's 3D labels it is 2–4 points worse, as that plane stays fixed while the car pitches.
+- **Box growth is the better cue**, by about 4 times at short TTC. Taking the later of the two makes the
+  combined TTC 5–8% late on average.
+- **Vehicles in the lane** are fewer and harder: the error at 0–2 s is 11% rather than 8%.
+- **Objects that are not closing** (4,599 vehicle frames) got a TTC under 4 s in 0% of frames. With box noise
+  it is 1% for distance over closing speed alone, and still 0% for both together.
 
 The warning is scored against the same rule applied to ground truth: an object whose centre is within
 1.8 m of the camera's axis with a true TTC ≤ 2.5 s, and which will not have crossed the lane by then
@@ -306,11 +335,11 @@ stays clear (± 0.5 s).
 
 | Warning from | Hits (of 12) | Median delay | False warnings (in 13.3 min) | Same, with box noise |
 |---|---|---|---|---|
-| **Both cues (shipped)** | **11** | **−0.1 s** | **9** | **11 hits, 18 false** |
-| Range rate alone | 12 | −0.4 s | 15 | 11 hits, 27 false |
-| Box expansion alone | 11 | −0.5 s | 8 | 11 hits, 21 false |
+| **Both cues (shipped)** | **11** | **−0.2 s** | **9** | **11 hits, 16 false** |
+| Range rate alone | 12 | −0.3 s | 16 | 11 hits, 29 false |
+| Box expansion alone | 11 | −0.5 s | 8 | 11 hits, 19 false |
 
-Two more warnings (four with noise) came while the truth was at caution level, and count as neither. Most
+Two more warnings (three with noise) came while the truth was at caution level, and count as neither. Most
 false warnings are about cars just outside the lane edge, or people beside the road whom the calibration placed
 in the lane. With the true road plane there were 3 (9 with noise).
 
@@ -321,15 +350,15 @@ junction ahead. That gave 26 events, and in 14 of them the labels show the objec
 before the 2.5 s are up. This came to light on a sample clip: it warned about a car crossing at
 9 m/s that was long gone when the time ran out. Both now leave such objects out.
 
-This changes the numbers in two ways, so both are given. The 3.2 m follow from the size of a car. No
-threshold was fitted on KITTI.
+This changes the numbers in two ways, so both are given, for the detector's boxes and today's pipeline. The
+3.2 m follow from the size of a car. No threshold was fitted on KITTI.
 
 | | Events caught | False warnings |
 |---|---|---|
-| Before, scored as before (every object in the lane) | 23 of 26 | 13 |
-| Before, scored as now (crossing objects left out) | 11 of 12 | 19 |
-| **Now, scored as now** | **11 of 12** | **14** |
-| Now, scored as before | 14 of 26 | 14 |
+| Warning about every object in the lane, scored that way | 20 of 26 | 14 |
+| The same, scored without crossing objects | 11 of 12 | 17 |
+| **No warning for crossing objects, scored without them** | **11 of 12** | **15** |
+| The same, scored with them | 14 of 26 | 13 |
 
 ### With the detector
 
@@ -348,48 +377,50 @@ out by a choice made on half of these drives and tested on the other half (see
 [Low-score detections](#low-score-detections)), which gave 14. Fitting the camera's sideways tilt (see
 [Camera tilt](#camera-tilt)), done for the distances, left 13. These counts are by the earlier definition of an event.
 The change for [objects that only cross](#objects-that-only-cross) made six of the warnings that had
-counted as right false, and leaves the 14 below. No other rule or threshold changed.
+counted as right false, and left 14. Letting the horizon follow the car's pitch, again chosen on half of
+the drives for the distances (see [Pitch](#pitch)), gives the 15 below. No other rule or threshold changed.
 
 `scripts/evaluate_kitti_fcw.py`, with every false warning and missed event listed, in
 [`results/time_to_collision/warning_end_to_end.md`](../results/time_to_collision/warning_end_to_end.md).
 
 | Boxes | Field of view | Hits (of 12) | Median delay | Warnings shown | False warnings (in 13.3 min) |
 |---|---|---|---|---|---|
-| **Detector (the pipeline)** | given | **11** | **+0.1 s** | 27 | **14** |
-| Detector | guessed (90°) | 11 | +0.1 s | 28 | 15 |
-| Without fitting the tilt | given | 11 | +0.1 s | 27 | 14 |
-| With low-score detections | given | 11 | +0.2 s | 30 | 17 |
-| Without the hidden-object rule | given | 11 | +0.1 s | 33 | 19 |
-| Warning about crossing objects too | given | 11 | +0.1 s | 32 | 19 |
-| Labelled | given | 11 | −0.1 s | 22 | 9 |
-| Labelled, with box noise | given | 11 | −0.1 s | 32 | 18 |
+| **Detector (the pipeline)** | given | **11** | **0.0 s** | 28 | **15** |
+| Detector | guessed (90°) | 11 | −0.1 s | 30 | 17 |
+| Without following the pitch | given | 11 | +0.1 s | 27 | 14 |
+| Without fitting the tilt | given | 11 | −0.2 s | 26 | 13 |
+| With low-score detections | given | 11 | 0.0 s | 30 | 17 |
+| Without the hidden-object rule | given | 11 | 0.0 s | 32 | 18 |
+| Warning about crossing objects too | given | 11 | 0.0 s | 30 | 17 |
+| Labelled | given | 11 | −0.2 s | 22 | 9 |
+| Labelled, with box noise | given | 11 | −0.3 s | 29 | 16 |
 
-The four rows in the middle each undo one choice and keep the others. Three of the 27 warnings came while
-the truth was at caution level, and count as neither.
+The five rows in the middle each undo one choice and keep the others. Pitch and tilt are there for the
+distances, and each costs a false warning or two. Two of the 28 warnings came while the truth was at caution
+level, and count as neither.
 
 Time to collision, field of view given. A missed detection counts as no estimate.
 
 | Closing objects | Truth 0–2 s | 2–4 s | 4–8 s |
 |---|---|---|---|
-| Vehicles | 93% / 10% / +9% (3,488) | 83% / 16% / +12% (3,580) | 57% / 19% / +11% (3,180) |
-| Vehicles in the lane | 100% / 15% / +13% (88) | 86% / 24% / +23% (228) | 54% / 14% / +8% (499) |
-| People and cyclists | 66% / 21% / +20% (671) | 60% / 19% / +16% (1,388) | 27% / 24% / +3% (2,030) |
+| Vehicles | 93% / 8% / +6% (3,488) | 85% / 12% / +7% (3,580) | 62% / 15% / +7% (3,180) |
+| Vehicles in the lane | 100% / 16% / +13% (88) | 90% / 18% / +15% (228) | 61% / 13% / +4% (499) |
+| People and cyclists | 64% / 20% / +19% (671) | 60% / 17% / +14% (1,388) | 27% / 22% / +4% (2,030) |
 
-Without the hidden-object rule the errors were 10% / 17% / 20% for vehicles and 20% / 26% / 15% in the
-lane, with estimates for 94% / 85% / 62% of vehicles. Part of the gain comes from giving no estimate for
+Without the hidden-object rule the errors are 8% / 12% / 16% for vehicles and 22% / 21% / 14% in the
+lane, with estimates for 95% / 87% / 67% of vehicles. Part of the gain comes from giving no estimate for
 the objects it sets aside.
 
-The tracked distance to vehicles has a median error of 8% / 6% / 6% / 8% at 0–10 / 10–20 / 20–40 /
+The tracked distance to vehicles has a median error of 7% / 6% / 5% / 6% at 0–10 / 10–20 / 20–40 /
 40+ m, with 95–100% of labelled vehicles found.
 
-**Where the 14 false warnings come from**, sorted by eye from the frame where each one starts:
+**Where the 15 false warnings come from**, sorted by eye from the frame where each one starts:
 
 | Cause | Warnings |
 |---|---|
-| A car or person partly hidden behind something else, so its box ends well above the road | 5 |
-| A bicycle parked at the roadside | 3 |
-| Really within 2.5 s, but 2.1–2.4 m from the centre instead of under 1.8 m | 4 |
-| A cyclist on a cycle path, placed in the lane | 1 |
+| Really within 2.5 s, but 2.1–2.5 m from the centre instead of under 1.8 m | 6 |
+| A bicycle parked at the roadside | 5 |
+| A car or person partly hidden behind something else, so its box ends well above the road | 3 |
 | Not a road user: a road-works beacon | 1 |
 
 Partly hidden objects were at least nine of the 22 in the first run. Those that remain were covered too little for
@@ -414,11 +445,11 @@ false warnings went from 23 to 22 with the field of view given, and from 22 to 2
 ### Sample clips
 
 These have no ground truth. The motorway clip vid1 never warns. On the highway in vid2, the car closes on a
-slower one and gets a caution, down to 2.7 s. The suburban street in vid3 stays clear.
+slower one and gets a caution, down to just over 2.5 s. The suburban street in vid3 stays clear.
 
 vid2 and vid3 were filmed through lenses that bend the picture (−0.24 and −0.38). Without the correction,
-vid2 gives a 1.2 s warning as well. vid3 used to give a caution and a 1.9 s warning, both false, for two
-cars that crossed the junction 7–8 m ahead while the camera car was standing or moving off at under 1 m/s. The second
+vid2 gives a 1.3 s warning as well. Without it and the rule for crossing objects, vid3 gives two false warnings, for
+two cars that crossed the junction 7–8 m ahead while the camera car was standing or moving off at under 1 m/s. The second
 car's box grows from 27 to 44 px on its way to the middle and shrinks again after it, which is what this lens
 gives at a constant distance, to within 3 px. Either correction alone, the lens or leaving out crossing objects,
 keeps the clip clear.
@@ -481,14 +512,14 @@ The same detections through other versions of the tracker:
 | **The tracker** | **70.3 / 79.6 / 132** | **48.3 / 41.7 / 96** |
 | With low-score detections, as before | 69.9 / 78.0 / 140 | 45.7 / 25.4 / 105 |
 | Without enlarging small boxes to match them | 69.9 / 79.5 / 166 | 48.3 / 42.4 / 101 |
-| Without predicting where a box will be | 70.3 / 79.1 / 197 | 46.0 / 40.5 / 151 |
+| Without predicting where a box will be | 70.3 / 79.1 / 194 | 46.0 / 40.5 / 151 |
 | Without picking up objects lost for up to 1.5 s | 69.9 / 79.6 / 156 | 47.6 / 42.9 / 114 |
 | Without the last three | 69.2 / 79.1 / 243 | 45.0 / 43.3 / 179 |
 | The tracker's boxes with perfect identities | 72.8 / 80.4 / 0 | 50.4 / 42.9 / 0 |
 
 - **Detection limits the score more than association does.** Perfect identities would add only 2.5
   points of HOTA for cars and 2.1 for pedestrians.
-- **Predicting motion helps most with identities**, with 65 fewer changes for cars and 55 for pedestrians.
+- **Predicting motion helps most with identities**, with 62 fewer changes for cars and 55 for pedestrians.
 - **Identities change mostly behind other objects and between neighbours.** Of the 132 changes for cars,
   45 came after the car was mostly hidden and 40 with the old identity moving to a neighbour. For
   pedestrians it was 35 and 33 of 96, and 39 of the 96 were in the crowded drive 0019.
@@ -510,10 +541,10 @@ again. Every setting is in
 
 | Drives | Low-score detections | Cars: HOTA / MOTA | Pedestrians | False warnings | Events caught |
 |---|---|---|---|---|---|
-| Even (chosen on) | used | 72.6 / 84.4 | 43.3 / 2.5 | 6 | 2 of 2 |
-| | left out | 73.1 / 85.0 | 44.6 / 23.2 | 5 | 2 of 2 |
-| **Odd (tested on)** | used | 67.2 / 71.6 | 46.4 / 31.4 | 11 | 9 of 10 |
-| | **left out** | **67.7 / 74.3** | **49.3 / 46.5** | **9** | **9 of 10** |
+| Even (chosen on) | used | 72.6 / 84.4 | 43.3 / 2.5 | 4 | 2 of 2 |
+| | left out | 73.1 / 85.0 | 44.6 / 23.2 | 3 | 2 of 2 |
+| **Odd (tested on)** | used | 67.3 / 71.6 | 46.3 / 31.4 | 13 | 9 of 10 |
+| | **left out** | **67.7 / 74.3** | **49.3 / 46.5** | **12** | **9 of 10** |
 
 The idea to look at this setting came from a score over all 21 drives, so the odd half was not entirely
 unseen. The tracker's other settings were not chosen on KITTI.
@@ -529,16 +560,16 @@ surprises with the noise it expects; for a consistent filter its mean is 2.
 
 | Clip | Track IDs | Mean track lifetime | Tracks ≥ 2 s | Range-filter NIS, mean (ideal 2) |
 |---|---|---|---|---|
-| vid1 (highway, 10 Hz) | 56 | 2.5 s | 23% | 1.45 |
-| vid2 (highway, hood in view, 12 Hz) | 34 | 1.7 s | 26% | 2.32 |
-| vid3 (suburban, 10 Hz) | 27 | 4.7 s | 59% | 1.25 |
+| vid1 (highway, 10 Hz) | 56 | 2.5 s | 23% | 1.00 |
+| vid2 (highway, hood in view, 12 Hz) | 34 | 1.7 s | 26% | 1.88 |
+| vid3 (suburban, 10 Hz) | 27 | 4.7 s | 59% | 1.12 |
 
 The hidden-wheels rule matters here. Before it, vid2's mean NIS was 5.7 (10.2 under 20 m). The excess
 came from four oncoming cars behind a concrete median, whose boxes ended at the top of the wall. With
 it, the mean was 3.1 (1.7 under 20 m). Setting aside objects hidden behind others brought it to 2.7,
 and from 2.8 to 2.0 on vid1. Leaving out low-score detections gave 1.4, 2.1 and 1.0, fitting the
-tilt 1.4, 2.4 and 1.3, and correcting the lens the values above. They are below 2 on vid1 and vid3, so there the filter expects more noise than it
-sees. This check also caught a bug in the first version of the tilt, which no benchmark showed: when the tilt
+tilt 1.4, 2.4 and 1.3, correcting the lens 1.5, 2.3 and 1.3, and letting the horizon follow the car's pitch
+the values above. They are now below 2 on all three, so the filter expects more noise than it sees. This check also caught a bug in the first version of the tilt, which no benchmark showed: when the tilt
 was switched on, a far car close to the horizon was moved to 500 m, and its filter then took every
 measurement for an outlier (13.6 on vid1). Such a track now starts again from its next box.
 
@@ -549,14 +580,15 @@ lifetime was 3.2, 2.4 and 4.9 s with low-score detections.
 
 - **Detection.** The detector has not been fine-tuned on dashcam video. COCO has no "rider" class, so
   a cyclist is a person plus a bicycle.
-- **Flat road.** Braking and hills shift the true horizon, and the online estimate lags.
+- **Flat road.** Where the road rises or falls ahead, distances are off. The horizon follows the car's pitch only
+  while other cars are in view.
 - **The lens** is described by one number, measured from the video. With few straight edges in view, a mild bend
   goes unnoticed (6 of KITTI's 20 original drives), and it is taken to be centred in the picture.
 - **Contact offset is one number per class.** Individual cars vary around it (the middle half of cars:
   0.3–1.2 m). Pedestrians get none, as there are no 3D pedestrian labels to fit it on.
 - **Hidden wheels** are caught only when segmentation labels the occluder. Behind another car
   the boxes are compared instead, which needs both objects to be detected and most of the lower edge
-  to be covered. Partly hidden cars and people still cause over a third of the false warnings.
+  to be covered. Partly hidden cars and people still cause a fifth of the false warnings.
 - **Field of view.** With it guessed, the 90% intervals cover only 61%, so they are switched off. The
   contact offset, in true metres, then also over-corrects (−48% to −57% under 10 m on Cityscapes).
 - **Lane position depends on distance**, so a badly calibrated camera can put bystanders in the lane
@@ -575,7 +607,7 @@ redistributed, so they are not in this repository.
 | Cityscapes 3D (same site) | `gtBbox3d_trainvaltest.zip` | `data/cityscapes/gtBbox3d/` | `evaluate_cityscapes3d.py`, `fit_contact_offset.py`, `study_contact_occlusion.py`, `study_hidden_objects.py`, `evaluate_lens.py` (after the last one) |
 | [KITTI object](https://www.cvlibs.net/datasets/kitti/eval_object.php?obj_benchmark=3d) | training labels, calibration, development kit (21 MB, no images) | `data/kitti/training/{label_2,calib}/`, `data/kitti/devkit_object/mapping/` | `evaluate_kitti.py`, `calibrate_range_intervals.py` |
 | [KITTI raw](https://www.cvlibs.net/datasets/kitti/raw_data.php) (optional) | calibration files, and a few pictures from any `_extract` drives | see the script | `evaluate_lens.py --kitti-raw` |
-| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for `evaluate_kitti_fcw.py`, whose saved detections the last two read | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py`, `evaluate_kitti_tracking.py`, `study_unsure_detections.py` |
+| [KITTI tracking](https://www.cvlibs.net/datasets/kitti/eval_tracking.php) | training labels, calibration (10 MB); left colour images (16 GB) for `evaluate_kitti_fcw.py`, whose saved detections the last three read | `data/kitti/tracking/training/{label_02,calib,image_02}/` | `evaluate_kitti_ttc.py`, `evaluate_kitti_fcw.py`, `evaluate_kitti_tracking.py`, `study_unsure_detections.py`, `study_pitch.py` |
 
 Each script writes a Markdown and a JSON file to `results/`, and most accept `--limit N` for a
 quick check. The distance, time-to-collision and tracking evaluations take about a minute each on an Apple
@@ -589,10 +621,9 @@ distance recovery under true calibration, and joint recovery of horizon, camera 
 tilt from wrong priors.
 
 **Training the custom network.** Cityscapes train (2,975 images) at 256×512 on an Apple M3 Pro, in two
-stages set in [`training/config.py`](../training/config.py): segmentation first
-(`use_detection=False`), then joint segmentation and detection (`use_detection=True`,
-`seg_checkpoint=...`), each with `python scripts/train.py`. The joint loss learns its task weights
-([Kendall et al. 2018](https://arxiv.org/abs/1705.07115)).
+stages: segmentation first (`python scripts/train.py --stage seg`), then segmentation and detection
+together from there (`--stage joint`). The settings are in [`training/config.py`](../training/config.py).
+The joint loss learns its task weights ([Kendall et al. 2018](https://arxiv.org/abs/1705.07115)).
 
 **Hosting the demo.** `python scripts/build_space.py --out ../neuraldrive-space` writes a folder ready
 to upload as a Hugging Face Space; the [live demo](https://huggingface.co/spaces/saksham-seth/neuraldrive) is built

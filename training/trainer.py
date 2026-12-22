@@ -3,19 +3,18 @@ import numpy as np
 from PIL import Image
 
 import torch
-import torch.nn as nn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from models.neuraldrive import NeuralDrive
 from data.cityscapes    import CityscapesDataset
 from data.transforms    import TrainTransform, ValTransform, TrainTransformDet, ValTransformDet
-from data.class_info    import CLASS_COLORS, IGNORE_INDEX
+from data.class_info    import CLASS_COLORS
 from training.losses    import seg_loss, compute_detection_loss, KendallLoss
 
 
 # -------------------------------------------------------
-# Visualization helpers (unchanged from Step 3)
+# Visualization helpers
 # -------------------------------------------------------
 
 def _unnormalize(img_tensor):
@@ -33,7 +32,7 @@ def _seg_to_color(label_np):
 def save_sample_predictions(model, val_dataset, device, epoch, viz_dir):
     model.eval()
     os.makedirs(viz_dir, exist_ok=True)
-    indices = [0, 100, 300]
+    indices = [i for i in (0, 100, 300) if i < len(val_dataset)]
     rows    = []
 
     for idx in indices:
@@ -53,7 +52,7 @@ def save_sample_predictions(model, val_dataset, device, epoch, viz_dir):
         rows.append(row)
 
     h_border = np.full((3, rows[0].shape[1], 3), 255, dtype=np.uint8)
-    grid     = np.vstack([rows[0], h_border, rows[1], h_border, rows[2]])
+    grid     = np.vstack([part for row in rows for part in (row, h_border)][:-1])
     path     = os.path.join(viz_dir, f"epoch_{epoch:03d}.png")
     Image.fromarray(grid).save(path)
     return path
@@ -128,7 +127,7 @@ def train(config):
     # --- Model ---
     model = NeuralDrive(dropout_p=config.dropout_p).to(device)
 
-    # Load from Step 3 checkpoint if provided (strict=False allows the new
+    # Start from the segmentation stage, if given (strict=False allows the new
     # det_head keys to be missing -- they start from random initialization)
     seg_ckpt = getattr(config, 'seg_checkpoint', None)
     if seg_ckpt and os.path.exists(seg_ckpt):
@@ -225,7 +224,7 @@ def train(config):
         avg_loss   = epoch_loss / n_batches
         current_lr = scheduler.get_last_lr()[0]
 
-        if epoch % config.val_every == 0:
+        if epoch % config.val_every == 0 or epoch == config.epochs:
             # Segmentation mIoU on val
             model.eval()
             from training.metrics import compute_miou

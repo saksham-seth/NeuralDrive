@@ -46,7 +46,7 @@ export class World {
     this.canvas = canvas;
     Object.assign(this, HOME);
     this.hits = [];
-    this.above = 118;                                    // px kept free at the top, for the sign
+    this.above = 118;                                    // px kept free at the top for the sign (main.js)
     let grip = null;
     canvas.addEventListener('pointerdown', e => { grip = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch }; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => {
@@ -107,7 +107,7 @@ export class World {
     };
     // Every ten metres, a line over the whole ground, so that a car beside the road stands on something too
     const tens = [10, 20, 30, 40], across = (from, to, z, a) => { if (this.trace([[from, 0, z], [to, 0, z]], false)) { ctx.strokeStyle = `rgb(255 255 255 / ${a})`; ctx.lineWidth = 1.25; ctx.stroke(); } };
-    for (const z of tens) across(-60, 60, z, .55);
+    for (const z of tens) across(-150, 150, z, .55);
     if (this.trace([...edge(left, farLeft), ...edge(right, farRight).reverse()])) { ctx.fillStyle = fade('#b4bbb8', 'ff'); ctx.fill(); }
     ctx.lineWidth = 2; ctx.strokeStyle = fade('#ffffff', 'ff');
     for (const e of [edge(left, farLeft), edge(right, farRight)]) { this.trace(e, false); ctx.stroke(); }

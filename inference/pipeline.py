@@ -32,21 +32,27 @@ def is_hidden(det, confident):
     return covered_share(det['box'], others) >= HIDDEN_SHARE
 
 
+def hood_row(detections):
+    """The top row of the camera car's hood, from the boxes of a few frames; None if there is none in view."""
+    hood = HoodEstimator()
+    for dets in detections:
+        hood.update([d['box'] for d in dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)])
+    return hood.row
+
+
 def measure_bend(pictures, detections):
     """
     How much a video's lens bends its pictures (models/lens.py), from a few frames
     spread over it: RGB pictures, and the detector's boxes in each. The edges of
     vehicles and of the camera car's hood are curved, so they are left out.
     """
-    hood, estimate = HoodEstimator(), BendEstimator()
-    for dets in detections:
-        hood.update([d['box'] for d in dets if is_ego_vehicle(d['box'], MODEL_H, MODEL_W)])
+    hood, estimate = hood_row(detections), BendEstimator()
     for rgb, dets in zip(pictures, detections):
         c = compute_crop(*rgb.shape[:2], MODEL_H, MODEL_W)
         estimate.add(rgb[c.y0:c.y0 + c.crop_h, c.x0:c.x0 + c.crop_w],
                      ignore=[np.divide(d['box'], (MODEL_W, MODEL_H) * 2) for d in dets
                              if not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)],
-                     bottom=(hood.row or MODEL_H) / MODEL_H, centre_y=(c.src_h / 2 - c.y0) / c.crop_h)
+                     bottom=(hood or MODEL_H) / MODEL_H, centre_y=(c.src_h / 2 - c.y0) / c.crop_h)
     return estimate.bend()
 
 
@@ -82,6 +88,8 @@ class WarningPipeline:
         self.fcw     = ForwardCollisionWarning()
         # Per-video state: the camera is built from the first frame's size
         self.bend      = 0.0
+        self.preview   = ()
+        self.outline   = None
         self.camera    = None
         self.horizon   = None
         self.hood      = HoodEstimator()
@@ -94,10 +102,20 @@ class WarningPipeline:
         self.fov_known = hfov_deg is not None
         self.hfov_deg  = float(hfov_deg) if self.fov_known else PRIOR_HFOV_DEG
 
-    def reset(self, frame_dt=None, bend=0.0):
-        """Clear all per-video state. frame_dt = stride / source_fps; bend = how
-        much this video's lens bends the picture (measure_bend)."""
+    def reset(self, frame_dt=None, bend=0.0, preview=(), outline=None):
+        """
+        Clear all per-video state. frame_dt = stride / source_fps. What a look at
+        a few frames spread over the video can tell in advance (all optional):
+        bend    : how much the lens bends the picture (measure_bend);
+        preview : the detector's boxes in those frames. They give the camera's
+                  height, horizon and tilt a first estimate, which otherwise
+                  takes a few seconds of traffic;
+        outline : the camera car's hood, its first row per column
+                  (models/geometry.hood_outline).
+        """
         self.bend = float(bend)
+        self.preview = preview
+        self.outline = outline
         if frame_dt is not None:
             self.frame_dt = float(frame_dt)
         self.tracker.reset(frame_dt=self.frame_dt)
@@ -106,6 +124,22 @@ class WarningPipeline:
         self.horizon   = None
         self.hood.reset()
         self.fcw.reset()
+
+    def _hood_under(self, box, hood_row):
+        """The hood's highest row within the box's width."""
+        if self.outline is None:
+            return hood_row
+        a, b = max(0, int(box[0])), min(MODEL_W, int(math.ceil(box[2])))
+        return float(self.outline[a:b].min()) if a < b else hood_row
+
+    def _voters(self, dets):
+        """The confident boxes, of which the calibration takes the cars. Sets every box's outline in
+        the straightened picture."""
+        if self.bend:
+            for det in dets:
+                det['flat_box'] = self.camera.lens.flat_box(det['box'])
+        return [d for d in dets if d['confidence'] >= self.tracker.high_thresh
+                and not is_ego_vehicle(d['box'], MODEL_H, MODEL_W)]
 
     def track_frame(self, raw_dets, seg_now, src_h, src_w):
         """
@@ -127,15 +161,14 @@ class WarningPipeline:
             # wrong height prior biases range differently at each distance.
             self.horizon = HorizonEstimator(self.camera.horizon_v, self.cam_height_m,
                                             fit_height=self.fit_cam_height)
-        if self.bend:
-            for det in raw_dets:
-                det['flat_box'] = self.camera.lens.flat_box(det['box'])
-        confident = [d for d in raw_dets if d['confidence'] >= self.tracker.high_thresh]
+            for dets in self.preview:
+                self.horizon.calibrate(self.camera, self._voters(dets))
+        confident = self._voters(raw_dets)
         height_old, horizon_old, tilt_old = self.camera.height_m, self.camera.horizon_v, self.camera.tilt
-        self.horizon.calibrate(self.camera, confident)
+        self.horizon.calibrate(self.camera, confident, self.frame_dt)
         # Tracks hold ranges under the old calibration: convert, don't read it as motion
         self.tracker.apply_camera_change(self.camera.fy, height_old, horizon_old,
-                                         self.camera.height_m, self.camera.horizon_v, self.camera.tilt - tilt_old)
+                                         self.camera.height_m, self.horizon.last_value, self.camera.tilt - tilt_old)
 
         for det in raw_dets:
             # Range to the nearest point, not to the lowest visible one
@@ -147,7 +180,8 @@ class WarningPipeline:
             # nearer car): the tracker then takes no range from it, and from a
             # hidden object no growth either
             det['hidden'] = is_hidden(det, confident)
-            det['contact_visible'] = not det['hidden'] and contact_visible(det['box'], hood_row, seg=seg_now)
+            det['contact_visible'] = not det['hidden'] and contact_visible(det['box'], self._hood_under(det['box'], hood_row),
+                                                                            seg=seg_now)
             det['world_x']       = wx
             det['world_z']       = wz
             det['range_sigma']   = sz    # 1-sigma range error (m), grows ~ Z^2
@@ -173,7 +207,9 @@ class WarningPipeline:
         self.frame_idx += 1
         return tracked, fcw, hood_row
 
-    @staticmethod
-    def ego_from(hood_row):
-        """First image row of the ego zone (the image height if no hood is seen)."""
-        return int(math.ceil(hood_row)) if hood_row is not None else MODEL_H
+    def ego_zone(self, hood_row):
+        """Mask of the pixels that show the camera's own car; None if there are none."""
+        if self.outline is None and hood_row is None:
+            return None
+        top = np.full(MODEL_W, hood_row) if self.outline is None else self.outline
+        return np.arange(MODEL_H)[:, None] >= np.ceil(top)[None]

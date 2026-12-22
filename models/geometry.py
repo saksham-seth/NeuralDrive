@@ -43,6 +43,7 @@ import math
 from collections import deque
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 from models.lens import Lens, focal_length
@@ -185,6 +186,9 @@ def covered_share(box, others):
     return covered / max(x2 - x1, 1e-6)
 
 
+HOOD_STEP = 0.02        # rise of log inverse depth per row at the hood's edge
+
+
 class HoodEstimator:
     """
     Top row of the camera car's hood in the model frame, per video.
@@ -197,8 +201,8 @@ class HoodEstimator:
     the hood was seen in MIN_FRAMES frames and in at least half of the frames
     so far, so a close truck that passes the ego test once does not make one.
 
-    The hood's edge is curved and the row is its highest point, so at the
-    sides the zone below it also holds some road within a few metres.
+    The hood's edge is curved and the row is its highest point; hood_outline
+    follows the edge.
     """
     MIN_FRAMES = 3
     MAX_TOP_FRAC = 0.35
@@ -223,6 +227,35 @@ class HoodEstimator:
         if len(self._tops) < self.MIN_FRAMES or 2 * len(self._tops) < self._frames:
             return None
         return float(np.median(self._tops[-100:]))
+
+
+def hood_outline(depth, hood_row):
+    """
+    First row of the camera car's hood in every column, or None if it does not show:
+    where inverse depth (one map, or the median of a few frames) steps up most on the
+    way down from hood_row, since the hood is much nearer than the road behind it.
+
+    A scoop or bulge in the middle can be too smooth for such a step. The
+    detector's hood box still reaches up to it, so if the steps in the middle all lie
+    lower than that, an arch up to hood_row fills it in.
+    """
+    h, w = depth.shape
+    top = max(0, int(round(hood_row)) - 2)
+    if top >= h - 8:
+        return None
+    level = cv2.GaussianBlur(np.log(np.maximum(depth, 0.01 * depth.max())), (0, 0), 1.5)
+    step = np.gradient(level, axis=0)[top:h - 2]
+    if np.median(step.max(axis=0)) < HOOD_STEP:
+        return None
+    rows = top + step.argmax(axis=0).astype(np.float32)
+    left, right = np.median(rows[:w // 5]), np.median(rows[-(w // 5):])
+    side, across = np.linspace(left, right, w), (np.arange(w) - w / 2) / (0.28 * w)
+    middle = np.abs(across) < 1
+    if rows[middle].min() > hood_row + 10:
+        rows[middle] = (side - (side - hood_row) * np.sqrt(np.maximum(0.0, 1.0 - across ** 2)))[middle]
+    n = w // 64 * 2 + 1
+    padded = np.pad(rows, n // 2, mode='edge')
+    return np.median(np.lib.stride_tricks.sliding_window_view(padded, n), axis=1)
 
 
 @dataclass
@@ -380,8 +413,23 @@ class HorizonEstimator:
     until the votes say otherwise (KEEP_TILT_GAIN): while the cars in view happen
     to lie on both lines the fit cannot tell, and the camera has not moved.
 
+    Pitch (calibrate(dt=...), for consecutive video frames): the road's slope and
+    the car's suspension move the horizon by a few rows within a second, while
+    the fit above looks back over 200 boxes. On a sample clip a car that kept its
+    size in the picture went from 41 to 26 m and back. So height and tilt come
+    from the long fit, and the horizon from the boxes of the last PITCH_S: their
+    weighted median, a vote counting less the taller its box, since cars differ
+    in height by VOTE_SPREAD. It is averaged with the long fit's horizon, each by
+    how sure it is. Chosen on half of the KITTI drives and checked on the other
+    (scripts/study_pitch.py).
+
     Boxes cut off by the frame border are skipped (their height is truncated).
     """
+    PITCH_S = 0.2             # how fast old votes fade
+    VOTE_SIGMA_PX = 0.7       # a vote's error: this, and VOTE_SPREAD of the car's height
+    VOTE_SPREAD = 0.05
+    PITCH_SIGMA_PX = 2.0      # how far the horizon strays from the long fit
+    PRIOR_SIGMA_PX = 12.0     # how far off the prior horizon may be, while there are too few votes
     MIN_TILT_GAIN = 0.15      # smaller median residual, else the horizon stays level
     KEEP_TILT_GAIN = 0.0      # the same for a tilt already in use
     MAX_TILT = 0.1            # 5.7 deg
@@ -409,8 +457,16 @@ class HorizonEstimator:
         self._fit = (prior_v, height_m, 0.0, False)
         self._fit_dirty = False
         self._tilted = False
+        self._recent: deque[list] = deque()     # [age in s, that frame's votes] per frame, in a video
 
-    def update(self, detections) -> float:
+    def update(self, detections, dt: float | None = None) -> float:
+        """dt: seconds since the last frame; None if the pictures are not consecutive."""
+        if dt is not None:
+            for frame in self._recent:
+                frame[0] += dt
+            while self._recent and self._recent[0][0] > 5 * self.PITCH_S:
+                self._recent.popleft()
+            self._recent.append([0.0, []])
         for det in detections:
             obj_h = OBJECT_HEIGHT_M.get(det.get('class_name'))
             if obj_h is None:
@@ -431,11 +487,13 @@ class HorizonEstimator:
             if 0.0 < vote < 0.75 * self.img_h:
                 self.pairs.append((h / obj_h, float(y2), float(h), (x1 + x2) / 2 - self.img_w / 2))
                 self._fit_dirty = True
+                if dt is not None:
+                    self._recent[-1][1].append(self.pairs[-1])
         return self.value
 
-    def calibrate(self, camera: CameraModel, detections) -> CameraModel:
+    def calibrate(self, camera: CameraModel, detections, dt: float | None = None) -> CameraModel:
         """Take this frame's boxes and set the camera's horizon, height and tilt."""
-        camera.horizon_v = self.update(detections)
+        camera.horizon_v = self.update(detections, dt)
         camera.height_m, camera.tilt = self.height_m, self.tilt
         return camera
 
@@ -502,4 +560,31 @@ class HorizonEstimator:
     @property
     def value(self) -> float:
         """Horizon row at the image centre."""
-        return self._fitted()[0]
+        return self._horizon(self._recent)
+
+    def _horizon(self, frames) -> float:
+        """The long fit's horizon, corrected by the votes of these frames of _recent."""
+        v, c, tilt, _ = self._fitted()
+        fade = [math.exp(-age / self.PITCH_S) for age, _ in frames]
+        votes = [(y2 - c * s - tilt * u, w / (self.VOTE_SIGMA_PX ** 2 + (self.VOTE_SPREAD * c * s) ** 2))
+                 for w, (_, frame) in zip(fade, frames) for s, y2, _, u in frame]
+        if not votes:
+            return v
+        x, w = np.array(sorted(votes)).T
+        total = np.cumsum(w)
+        now = float(x[np.searchsorted(total, total[-1] / 2)])
+        # Frames show the same cars, so more of them make a vote no surer: the weight of one average frame
+        sure = float(total[-1]) / sum(fade)
+        short = 1.0 - min(1.0, len(self.pairs) / max(self.min_votes, 1))
+        prior = 1.0 / (self.PITCH_SIGMA_PX ** 2 + (short * self.PRIOR_SIGMA_PX) ** 2)
+        return (sure * now + prior * v) / (sure + prior)
+
+    @property
+    def last_value(self) -> float:
+        """
+        The last frame's horizon under today's calibration. Ranges measured in the
+        last frame are converted from the horizon used then to this one. The rest
+        of the way to `value` is the camera pitching since: the boxes moved with
+        it, and the old ranges stay right.
+        """
+        return self._horizon(list(self._recent)[:-1]) if self._recent else self.value

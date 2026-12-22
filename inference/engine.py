@@ -9,13 +9,13 @@ from torchvision.ops import nms
 from models.neuraldrive          import NeuralDrive
 from models.depth_module         import DepthModule
 from models.bev.clean_bev        import CleanBEVRenderer
-from models.geometry             import compute_crop, EGO_ZONE_LABEL
+from models.geometry             import compute_crop, hood_outline, EGO_ZONE_LABEL
 from models.detector             import Detector, DEFAULT_DETECTOR
 from models.prediction.trajectory import TrajectoryPredictor
 from models.segformer_module import SegFormerModule
 from inference.mc_dropout        import MCDropout
 from data.class_info             import DET_STRIDES, DET_CLASS_NAMES
-from inference.pipeline          import MIN_SCORE, WarningPipeline, measure_bend
+from inference.pipeline          import MIN_SCORE, WarningPipeline, hood_row, measure_bend
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -172,6 +172,11 @@ def _get_scene_summary(detections, seg_map, fcw):
     return ", ".join(parts) + f". {fcw['level'].capitalize()}."
 
 
+def _near_end(inverse_depth, ego):
+    """The inverse depth that counts as near: the 98th percentile off the camera's own car."""
+    return float(np.percentile(inverse_depth if ego is None else inverse_depth[~ego], 98))
+
+
 class DriveEngine(WarningPipeline):
     """The networks (detector, segmentation, depth), the warning pipeline they
     feed, and what the dashboard's panels need."""
@@ -232,24 +237,62 @@ class DriveEngine(WarningPipeline):
         self._seg_alpha         = 0.55     # EMA weight for new frame
         self._last_uncertainty  = None
         self._uncertainty_every = 2
-        self._depth_ema = None
-        self._depth_alpha = 0.35
+        self._depth_scale = None
+        self._depth = None
+        self._depth_held = False
+        self._depth_alpha = 0.6
 
-    def reset(self, frame_dt=None, bend=0.0):
-        """Clear all per-video state (WarningPipeline.reset)."""
-        super().reset(frame_dt, bend)
+    def reset(self, frame_dt=None, depth_scale=None, **ahead):
+        """Clear all per-video state (WarningPipeline.reset). ahead and depth_scale
+        come from look_ahead."""
+        super().reset(frame_dt, **ahead)
         self._seg_ema          = None
-        self._depth_ema        = None
+        self._depth_scale      = depth_scale
+        self._depth            = None
+        self._depth_held       = False
         self._last_uncertainty = None
         self.bev_renderer.reset()
 
+    def _steady_depth(self, inverse, ego):
+        """
+        The depth view, 0 to 1. The network's scale jumps from frame to frame, which
+        would make the whole view flicker, so each frame is matched to the one shown
+        before it. The scale is drawn slowly to where the nearest part of the road is
+        white; not the hood, which is nearer still. A frame that is far off the last
+        one hardly counts until the next one confirms it: now and then the network
+        gets a single frame wrong.
+        """
+        near = _near_end(inverse, ego)
+        if self._depth is None:
+            scale = self._depth_scale or near
+        else:
+            both = (self._depth > 0.05) & (self._depth < 0.98) & (inverse > 0)
+            both = both if ego is None else both & ~ego
+            scale = np.median(inverse[both] / self._depth[both]) ** 0.95 * max(near, 1e-6) ** 0.05 if both.any() else near
+        depth = np.clip(inverse / max(scale, 1e-6), 0.0, 1.0).astype(np.float32)
+        if self._depth is None:
+            self._depth = depth
+            return depth
+        off = np.abs(depth - self._depth)
+        self._depth_held = not self._depth_held and float((off if ego is None else off[~ego]).mean()) > 0.07
+        alpha = 0.1 if self._depth_held else self._depth_alpha
+        self._depth = alpha * depth + (1.0 - alpha) * self._depth
+        return self._depth
+
     @torch.no_grad()
-    def measure_bend(self, frames):
-        """How much the lens bends the pictures of a video, from a few of its frames
-        (RGB); for reset(bend=...)."""
+    def look_ahead(self, frames):
+        """What a few frames spread over a video (RGB) tell before it is analysed:
+        the arguments of reset() besides frame_dt."""
         if self.detector_kind == 'fcos':
-            return 0.0
-        return measure_bend(frames, [self._detect(f) for f in frames])
+            return {}
+        dets = [self._detect(f) for f in frames]
+        depths = [self.depth.predict(to_model_frame(f)) for f in frames]
+        row = hood_row(dets)
+        outline = hood_outline(np.median(depths, axis=0), row) if row is not None else None
+        self.outline = outline
+        zone = self.ego_zone(row)
+        return {'bend': measure_bend(frames, dets), 'preview': dets, 'outline': outline,
+                'depth_scale': float(np.median([_near_end(d, zone) for d in depths]))}
 
     def _detect(self, rgb_frame):
         # Full-resolution crop: small, distant objects need those pixels.
@@ -289,30 +332,13 @@ class DriveEngine(WarningPipeline):
         seg_map = self._seg_ema.argmax(dim=0).numpy().astype(np.int64)
         seg_now = new_probs.argmax(dim=0).numpy()     # this frame's, for the contact test
 
-        tracked, fcw, hood_row = self.track_frame(raw_dets, seg_now, *rgb_frame.shape[:2])
-        ego_from = self.ego_from(hood_row)
-        if ego_from < MODEL_H:
-            seg_map[ego_from:] = EGO_ZONE_LABEL      # not segmented, not road
+        tracked, fcw, row = self.track_frame(raw_dets, seg_now, *rgb_frame.shape[:2])
+        ego = self.ego_zone(row)
+        if ego is not None:
+            seg_map[ego] = EGO_ZONE_LABEL      # not segmented, not road
 
-        new_depth = self.depth.predict(resized)
-        if 2 <= ego_from < MODEL_H:
-            # MiDaS is normalised per frame; the hood, the nearest thing in view,
-            # would set the scale. Normalise on the scene above it instead.
-            lo, hi = float(new_depth[:ego_from].min()), float(new_depth[:ego_from].max())
-            if hi > lo:
-                new_depth = np.clip((new_depth - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
-
-        if self._depth_ema is None:
-            self._depth_ema = new_depth
-        else:
-            self._depth_ema = (
-                self._depth_alpha * new_depth
-                + (1.0 - self._depth_alpha) * self._depth_ema
-            )
-
-        # MiDaS is relative inverse depth, normalised per frame: it is shown in
-        # the depth panel but NOT used for metric range (see models/geometry.py).
-        depth_map = self._depth_ema
+        # Relative inverse depth: shown, but NOT used for metric range (see models/geometry.py)
+        depth_map = self._steady_depth(self.depth.predict(resized), ego)
 
         trajectories = self.traj.predict_all_tracks(tracked, self.tracker,
                                                     frame_dt=self.frame_dt)
@@ -324,12 +350,14 @@ class DriveEngine(WarningPipeline):
             uncertainty = self._last_uncertainty
             uncertainty_source = 'mc_dropout_custom_model'
         else:
-            # Normalised predictive entropy of the displayed (EMA) segmentation:
-            # 0 = one class certain, 1 = uniform over all 19. Fixed scale, so
-            # values are comparable across frames and videos.
-            p = self._seg_ema.clamp_min(1e-8)
+            # Normalised predictive entropy of this frame's segmentation: 0 = one
+            # class certain, 1 = uniform over all 19. Fixed scale, so values are
+            # comparable across frames and videos. Not of the averaged one, which
+            # is unsure of every place a car has just left.
+            p = new_probs.clamp_min(1e-8)
             uncertainty = (-(p * p.log()).sum(0) / math.log(p.shape[0])).numpy().astype(np.float32)
-            uncertainty[ego_from:] = 0.0       # the ego zone is not segmented
+            if ego is not None:
+                uncertainty[ego] = 0.0         # the ego zone is not segmented
             uncertainty_source = 'segformer_entropy'
 
         summary = _get_scene_summary(tracked, seg_map, fcw)
@@ -349,7 +377,8 @@ class DriveEngine(WarningPipeline):
             'uncertainty_source': uncertainty_source,
             'fcw':           fcw,
             'fov_known':     self.fov_known,
-            'ego_row':       hood_row,
+            'ego_row':       row,
+            'outline':       self.outline,
             'scene_summary': summary,
             'frame_idx':     self.frame_idx - 1,
             'horizon_v':     self.camera.horizon_v,

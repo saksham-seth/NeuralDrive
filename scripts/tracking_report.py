@@ -28,32 +28,26 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from inference.engine import to_model_frame
-from inference.pipeline import MIN_SCORE, WarningPipeline, measure_bend
+from inference.engine import DriveEngine, to_model_frame
+from inference.pipeline import WarningPipeline
 from inference.video import LENS_FRAMES, MAX_FRAMES, sampling, spread_frames
-from models.detector import Detector, is_ego_vehicle
-from models.geometry import MODEL_H, MODEL_W, compute_crop
+from models.detector import is_ego_vehicle
+from models.geometry import MODEL_H, MODEL_W
 from models.prediction import tracker as tracker_mod
-from models.segformer_module import SegFormerModule
 
 SAMPLE_CLIPS = [f'demo/sample_clips/vid{i}.mp4' for i in (1, 2, 3)]
 
 
-def detect(detector, rgb):
-    crop = compute_crop(*rgb.shape[:2], MODEL_H, MODEL_W)
-    return detector.detect(rgb[crop.y0:crop.y0 + crop.crop_h, crop.x0:crop.x0 + crop.crop_w],
-                           (MODEL_H, MODEL_W), score_threshold=MIN_SCORE)
-
-
-def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
+def run_clip(path, engine, max_frames=MAX_FRAMES):
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     stride, n_frames = sampling(fps, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), max_frames=max_frames)
-    looked_at = list(spread_frames(cap, stride * n_frames, LENS_FRAMES))
+    ahead = engine.look_ahead(list(spread_frames(cap, stride * n_frames, LENS_FRAMES)))
+    ahead.pop('depth_scale')                   # for the depth view only
     cap.release()
     cap = cv2.VideoCapture(path)
     pipe = WarningPipeline()
-    pipe.reset(frame_dt=stride / fps, bend=measure_bend(looked_at, [detect(detector, f) for f in looked_at]))
+    pipe.reset(frame_dt=stride / fps, **ahead)
     nis = []
     orig = tracker_mod.RangeKF.update
 
@@ -72,11 +66,7 @@ def run_clip(path, detector, max_frames=MAX_FRAMES, segformer=None):
             if k % stride == 0:
                 rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                 H, W = rgb.shape[:2]
-                dets = detect(detector, rgb)
-                seg = None
-                if segformer is not None:
-                    with torch.no_grad():
-                        seg = segformer.predict(to_model_frame(rgb)).argmax(0).numpy()
+                dets, seg = engine.perceive(rgb, to_model_frame(rgb), labels_only=True)
                 confident = sum(d['confidence'] >= pipe.tracker.high_thresh
                                 and not is_ego_vehicle(d['box'], MODEL_H, MODEL_W) for d in dets)
                 frames.append((confident, pipe.track_frame(dets, seg, H, W)[0]))
@@ -120,15 +110,10 @@ def main():
     ap.add_argument('--max-frames', type=int, default=MAX_FRAMES)
     ap.add_argument('--out', default='results/tracking')
     ap.add_argument('--device', default='mps' if torch.backends.mps.is_available() else 'cpu')
-    ap.add_argument('--no-seg', action='store_true',
-                    help='skip SegFormer: no occluder test on box bottoms (the engine has it)')
     args = ap.parse_args()
 
-    det = Detector(device=torch.device(args.device))
-    segformer = None if args.no_seg else SegFormerModule(torch.device(args.device))
-    res = {}
-    for v in args.videos:
-        res[os.path.basename(v)] = summarise(*run_clip(v, det, args.max_frames, segformer=segformer))
+    engine = DriveEngine(device=torch.device(args.device))
+    res = {os.path.basename(v): summarise(*run_clip(v, engine, args.max_frames)) for v in args.videos}
 
     f = lambda x, p=2: 'n/a' if x is None else f"{x:.{p}f}"
     lines = ["| Clip | IDs | Mean track | Tracks >= 2 s | Shown / confident | Median abs. dv per frame "

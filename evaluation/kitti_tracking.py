@@ -308,8 +308,8 @@ def run_sequence(root, seq, size, mode, noisy, seed=0, rules=('agreed',)):
             lane_ttcs.append(ttc_if_in_lane(motion[f, lab.track_id]))
         if hor is not None:                      # as the engine: every confident box votes
             h_old, v_old, t_old = cam.height_m, cam.horizon_v, cam.tilt
-            hor.calibrate(cam, dets)
-            tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, cam.horizon_v, cam.tilt - t_old)
+            hor.calibrate(cam, dets, FRAME_DT_S)
+            tr.apply_camera_change(cam.fy, h_old, v_old, cam.height_m, hor.last_value, cam.tilt - t_old)
         for d in dets:
             # No contact offset: the label boxes are projected 3D boxes, whose
             # bottom is the nearest corner already

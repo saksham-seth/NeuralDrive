@@ -56,7 +56,7 @@ NUM_CLASSES = 19
 IGNORE_INDEX = 255
 
 # ------------------------------------------------------------------
-# Detection-specific info (added in Step 4)
+# Detection-specific info
 # ------------------------------------------------------------------
 # Only 8 of the 19 classes have instance-level bounding box annotations
 # in Cityscapes. These are the classes we detect with bounding boxes.

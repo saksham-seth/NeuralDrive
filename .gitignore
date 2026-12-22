@@ -21,3 +21,4 @@ data/nexar/
 debug_outputs/
 # Training previews written by training/trainer.py
 training_viz/
+training_runs/

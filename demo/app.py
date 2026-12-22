@@ -94,11 +94,11 @@ class _Watch:
     def __init__(self, engine):
         self.engine, self.packer = engine, ClipPacker()
 
-    def measure_bend(self, frames):
-        return self.engine.measure_bend(frames)
+    def look_ahead(self, frames):
+        return self.engine.look_ahead(frames)
 
-    def reset(self, frame_dt, bend):
-        self.engine.reset(frame_dt=frame_dt, bend=bend)
+    def reset(self, **video):
+        self.engine.reset(**video)
 
     def process_frame(self, rgb):
         result = self.engine.process_frame(rgb)

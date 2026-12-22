@@ -131,3 +131,4 @@ menu .plain { background: none; color: var(--ink); }
   .clip { font-size: 14px; }
   .clip img { aspect-ratio: 1.6; }
 }
+@media (max-width: 350px) { .sign span { font-size: 14px; } }

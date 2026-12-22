@@ -40,11 +40,11 @@ MAIN = [
       '48.3 for pedestrians']),
     ('Time to collision, measured twice', ['range / closing speed, and box expansion;',
                                            'the later of the two, only when both agree'],
-     ['KITTI tracking, detector boxes: 10 / 16 / 19% median',
+     ['KITTI tracking, detector boxes: 8 / 12 / 15% median',
       'error at true TTC 0-2 / 2-4 / 4-8 s']),
     ('Forward-collision warning', ['an object in the lane, unless it only crosses it: warning at TTC <= 2.5 s,',
                                    'caution at <= 4 s, held for 1 s'],
-     ['KITTI tracking, detector boxes: 11 of 12 events, 14 false',
+     ['KITTI tracking, detector boxes: 11 of 12 events, 15 false',
       'in 13.3 min (9 false with labelled boxes)']),
 ]
 # row it sits beside, the row it is fed from, title, detail lines, measured-on lines

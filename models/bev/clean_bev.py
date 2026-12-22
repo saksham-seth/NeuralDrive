@@ -225,10 +225,10 @@ class CleanBEVRenderer:
     def render(self, seg_map, detections, trajectories, camera=None):
         """Returns (BEV_H, BEV_W, 3) uint8 RGB BEV frame."""
 
-        # Step 1: fresh road render
+        # fresh road render
         fresh_road = _render_road_canvas(seg_map, camera)
 
-        # Step 2: EMA smooth the road
+        # EMA smooth the road
         if self._road_ema is None:
             self._road_ema = fresh_road.astype(np.float32)
         else:
@@ -239,10 +239,10 @@ class CleanBEVRenderer:
 
         canvas = self._road_ema.clip(0, 255).astype(np.uint8)
 
-        # Step 3: add static elements (do not need smoothing)
+        # add static elements (do not need smoothing)
         _draw_range_rings(canvas)
 
-        # Step 4: add dynamic elements — always fresh
+        # add dynamic elements — always fresh
         _draw_trajectories(canvas, trajectories)
         _draw_vehicles(canvas, detections)
         _draw_ego(canvas)

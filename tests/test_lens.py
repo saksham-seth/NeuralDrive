@@ -74,7 +74,7 @@ def test_a_car_that_passes_sideways_keeps_its_distance_in_a_bent_picture():
 
     def box(x, z):
         u = cam.cx + cam.fx * x / z
-        foot, head = cam.horizon_v + cam.fy * 1.35 / z, cam.horizon_v - cam.fy * 0.1 / z
+        foot, head = cam.horizon_v + cam.fy * 1.35 / z, cam.horizon_v - cam.fy * 0.2 / z      # 1.55 m tall, as assumed
         a, b = cam.lens.distort(u, foot), cam.lens.distort(u, head)
         return [a[0] - 20, b[1], a[0] + 20, a[1]]
 
