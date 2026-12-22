@@ -171,10 +171,3 @@ def clip_info(fps, stride, hfov_deg, hfov_known, source_size):
     """The part of the JSON that is the same for every frame."""
     return {'fps': fps, 'stride': stride, 'hfov': hfov_deg, 'hfov_known': hfov_known, 'source': list(source_size),
             'lane_half_width': IN_PATH_HALF_WIDTH_M, 'warning_ttc': WARNING_TTC_S, 'caution_ttc': CAUTION_TTC_S}
-
-
-def source_size(video_path):
-    cap = cv2.VideoCapture(video_path)
-    size = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    cap.release()
-    return size

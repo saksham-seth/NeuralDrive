@@ -14,8 +14,8 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from inference.engine import DriveEngine
-from inference.video import process_video, write_video
-from visualization.web import ClipPacker, clip_info, source_size, write_clip_video
+from inference.video import process_video, source_size, write_video
+from visualization.web import ClipPacker, clip_info, write_clip_video
 
 CLIPS = {'vid1': 2.0, 'vid2': 6.0, 'vid3': 9.0}       # name -> time of the thumbnail, s
 # Horizontal field of view, where it is known. vid1 is a motorway in the UK, where the lane

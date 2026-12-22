@@ -21,6 +21,14 @@ def sampling(src_fps, total_frames, target_hz=TARGET_HZ, max_frames=MAX_FRAMES):
     return stride, min(max_frames, n)
 
 
+def source_size(video_path):
+    """(width, height) of a video, (0, 0) if it cannot be read."""
+    cap = cv2.VideoCapture(video_path)
+    size = tuple(max(0, int(cap.get(k))) for k in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
+    cap.release()
+    return size
+
+
 def spread_frames(cap, end, n):
     """n frames (RGB) spread evenly over the first `end` ones."""
     for i in np.unique(np.linspace(0, max(end - 1, 0), n).astype(int)):

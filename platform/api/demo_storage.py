@@ -10,6 +10,7 @@ from api.models.video      import Video, VideoStatus
 from api.models.frame_result import FrameResult
 from api.models.event      import Event
 from api.services.results_writer import write_results
+from inference.video import source_size
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ def save_analysis(
     with SessionLocal() as db:
         # 1. Video record
         duration_s = len(results) * stride / max(src_fps, 1)
-        h, w       = results[0]['rgb'].shape[:2] if results else (0, 0)
+        w, h       = source_size(file_path)
 
         video = Video(
             filename      = os.path.basename(file_path),

@@ -51,7 +51,7 @@ def _get_drive_engine():
 
 @celery_app.task(bind=True, name="process_video", max_retries=1)
 def process_video_task(self, video_id: int, file_path: str) -> dict:
-    from inference.video import process_video
+    from inference.video import process_video, source_size
 
     with SyncSession() as db:
         video = db.get(Video, video_id)
@@ -68,10 +68,8 @@ def process_video_task(self, video_id: int, file_path: str) -> dict:
             if not results:
                 raise RuntimeError("Inference produced no results")
 
-            h, w         = results[0]['rgb'].shape[:2]
             video.fps    = src_fps
-            video.width  = w
-            video.height = h
+            video.width, video.height = source_size(file_path)
             video.duration_s = len(results) * stride / max(src_fps, 1)
             db.flush()
 

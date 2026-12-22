@@ -46,8 +46,8 @@ from gradio.utils import get_upload_folder
 
 from demo.files import forget_old, uploaded_path
 from inference.engine import DriveEngine
-from inference.video import MAX_FRAMES, iter_video, sampling
-from visualization.web import ClipPacker, clip_info, preview_jpeg, source_size, write_clip_video
+from inference.video import MAX_FRAMES, iter_video, sampling, source_size
+from visualization.web import ClipPacker, clip_info, preview_jpeg, write_clip_video
 
 PUBLIC = bool(os.environ.get('SPACE_ID'))
 if ZERO_GPU:

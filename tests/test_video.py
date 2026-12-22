@@ -54,13 +54,14 @@ def test_sampling_keeps_the_rate_and_cuts_long_videos():
 
 def test_iter_video_reports_progress_and_returns_what_process_video_does(tmp_path):
     import cv2
-    from inference.video import iter_video, process_video
+    from inference.video import iter_video, process_video, source_size
 
     path = str(tmp_path / 'clip.mp4')
     w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), 20.0, (64, 32))
     for i in range(10):
         w.write(np.full((32, 64, 3), 10 * i, np.uint8))
     w.release()
+    assert source_size(path) == (64, 32) and source_size(str(tmp_path / 'none.mp4')) == (0, 0)
 
     class Engine:
         def look_ahead(self, frames):
