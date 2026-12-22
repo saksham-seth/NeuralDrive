@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 
 ZERO_GPU = bool(os.environ.get('SPACES_ZERO_GPU'))
 if ZERO_GPU:
@@ -40,7 +41,7 @@ import gradio as gr
 
 from inference.engine import DriveEngine
 from inference.fcw    import warning_episodes
-from inference.video  import MAX_FRAMES, iter_video, write_video
+from inference.video  import MAX_FRAMES, iter_video, sampling, write_video
 
 PUBLIC = bool(os.environ.get('SPACE_ID'))
 if ZERO_GPU:
@@ -61,7 +62,7 @@ DEVICE     = os.environ.get('NEURALDRIVE_DEVICE') or (
 # Frames analysed per upload, at ~10 Hz from the start. A CPU takes ~2 s a
 # frame (M3 Pro), so it gets 6 s of video.
 LIVE_FRAMES = int(os.environ.get('NEURALDRIVE_MAX_FRAMES', MAX_FRAMES if DEVICE != 'cpu' else 60))
-# ZeroGPU: the longest one analysis may hold the GPU
+# ZeroGPU: the longest one analysis may ask the GPU for
 GPU_SECONDS = int(os.environ.get('NEURALDRIVE_GPU_SECONDS', 60))
 
 # Sample clips, with their results from scripts/precompute_demos.py --force
@@ -114,12 +115,33 @@ print("Ready.")
 
 # ── Core processing ───────────────────────────────────────────────────────────
 
-@gpu(duration=GPU_SECONDS)
+def _gpu_seconds(video_path, hfov_deg=None):
+    """GPU time to ask for, with a margin: ~0.16 s per analysed frame there, plus
+    decoding, plus the first call moving the models over. ZeroGPU serves short
+    requests first, and long ones may never get a GPU."""
+    cap = cv2.VideoCapture(video_path)
+    stride, n = sampling(cap.get(cv2.CAP_PROP_FPS) or 30.0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
+                         max_frames=LIVE_FRAMES)
+    megapixels = cap.get(cv2.CAP_PROP_FRAME_WIDTH) * cap.get(cv2.CAP_PROP_FRAME_HEIGHT) / 1e6
+    cap.release()
+    return int(min(GPU_SECONDS, 12 + 0.2 * n + 0.003 * megapixels * n * stride))
+
+
+@gpu(duration=_gpu_seconds)
 def _analyse(video_path, hfov_deg):
-    """All the model work. On ZeroGPU this is another process: it sees _engine
-    as it was at startup, and only what it yields and returns comes back."""
+    """All the model work: yields ('progress', (done, total)) after each frame
+    and ('done', (results, source fps, stride)) at the end. On ZeroGPU this is
+    another process: it sees _engine as it was at startup, and only what it
+    yields comes back (a generator's return value is dropped)."""
     _engine.set_hfov(hfov_deg)
-    return (yield from iter_video(video_path, _engine, max_frames=LIVE_FRAMES))
+    steps = iter_video(video_path, _engine, max_frames=LIVE_FRAMES)
+    while True:
+        try:
+            step = next(steps)
+        except StopIteration as stop:
+            yield 'done', stop.value
+            return
+        yield 'progress', step
 
 
 def _readable(video_path):
@@ -163,15 +185,15 @@ def process(video_path, hfov_deg=None, progress=gr.Progress()):
 
     progress(0.02, desc="Loading video...")
     hfov = float(hfov_deg) if hfov_deg and hfov_deg > 0 else None
-    results = None
+    t0 = time.time()
     with _engine_lock:
-        steps = _analyse(video_path, hfov)
-        while results is None:
-            try:
-                done, total = next(steps)
+        for kind, value in _analyse(video_path, hfov):
+            if kind == 'done':
+                results, src_fps, stride = value
+            else:
+                done, total = value
                 progress(0.05 + 0.72 * (done / max(total, 1)), desc=f"Analysing frame {done}/{total}...")
-            except StopIteration as stop:
-                results, src_fps, stride = stop.value
+    print(f"Analysed {len(results)} frames in {time.time() - t0:.0f} s", flush=True)
 
     dt = stride / src_fps
     text = _warning_text(results, dt)
@@ -274,10 +296,12 @@ Collision warning from a single dashcam. It tracks the vehicles and people ahead
 distance from the geometry of the road, and warns when the time to collision drops below 2.5 s.
 [Code, method and evaluation](https://github.com/saksham-seth/NeuralDrive)
 """
-UPLOAD_NOTE = (f"Only the first {LIVE_FRAMES / 10:.0f} s of a clip are analysed. "
+UPLOAD_NOTE = (f"Up to {LIVE_FRAMES / 10:.0f} s of a clip are analysed, from its start. "
                "This is a research demo, not a safety device.")
 if PUBLIC:
-    UPLOAD_NOTE += (" Clips are processed on Hugging Face's servers. This app does not log or publish them, "
+    UPLOAD_NOTE += (" Uploads share a free GPU with a daily limit per visitor; being logged in to Hugging "
+                    "Face raises it. The samples always work."
+                    "\n\nClips are processed on Hugging Face's servers. This app does not log or publish them, "
                     "and deletes them after about an hour.")
 
 # delete_cache: every 10 min, remove uploads and results older than 1 h (samples are kept)

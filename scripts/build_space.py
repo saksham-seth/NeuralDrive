@@ -35,7 +35,7 @@ EXTRA = ('demo/app.py', 'LICENSE', 'models/range_intervals.json')
 MEDIA = ('demo/sample_clips/', 'demo/precomputed/')
 
 # The versions the demo was tested with. Gradio comes from the SDK version in
-# the README header, not from here.
+# the README header, and the version of `spaces` from the platform.
 REQUIREMENTS = """\
 torch==2.13.0
 torchvision==0.28.0
@@ -47,7 +47,7 @@ opencv-python-headless==5.0.0.93
 pillow==12.3.0
 matplotlib==3.11.1
 tqdm==4.69.0
-spaces==0.53.0
+spaces
 """
 
 README = """\

@@ -5,6 +5,8 @@ works out how far away they are from the geometry of the road, and warns when th
 collision gets short. Distance, time to collision and the warning itself are each measured
 against ground truth on public driving datasets.
 
+**[Try the live demo](https://huggingface.co/spaces/saksham-seth/neuraldrive)**: open a sample, or upload a clip of your own.
+
 [![tests](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml/badge.svg)](https://github.com/saksham-seth/NeuralDrive/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
@@ -111,6 +113,9 @@ segmentation and detection. It reaches 58.5 mIoU and 8.6 AP. The pretrained dete
 - **It runs offline**, at about 0.22 s per frame on an Apple M3 Pro.
 
 ## Try it
+
+The [live demo](https://huggingface.co/spaces/saksham-seth/neuraldrive) runs on a free shared GPU and
+may need a minute to wake up. To run it yourself:
 
 ```bash
 git clone https://github.com/saksham-seth/NeuralDrive.git

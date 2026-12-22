@@ -321,7 +321,8 @@ stages set in [`training/config.py`](../training/config.py): segmentation first
 ([Kendall et al. 2018](https://arxiv.org/abs/1705.07115)).
 
 **Hosting the demo.** `python scripts/build_space.py --out ../neuraldrive-space` writes a folder ready
-to upload as a Hugging Face Space.
+to upload as a Hugging Face Space; the [live demo](https://huggingface.co/spaces/saksham-seth/neuraldrive) is built
+this way.
 
 ## References
 
