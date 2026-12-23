@@ -13,8 +13,8 @@ authors = [{ name = "Saksham Seth" }]
 requires-python = ">=3.10"
 # Upper bounds: the next major version, where an API used here may break.
 dependencies = [
-    "torch>=2.4",
-    "torchvision>=0.19",
+    "torch>=2.4,<2.14",             # MiDaS uses torch.jit.script, which is gone in 2.16; tested on 2.13
+    "torchvision>=0.19,<0.29",
     "timm>=1.0,<2",
     "transformers>=5.0,<6",
     "huggingface-hub>=1.0",
