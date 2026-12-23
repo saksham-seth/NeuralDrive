@@ -9,6 +9,15 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:                       # for tests/test_platform_db.py
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PLATFORM_TEST_DB: postgresql+asyncpg://postgres:test@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
 
@@ -17,12 +26,9 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      # CPU-only torch keeps the install ~200 MB instead of ~2 GB of CUDA wheels
-      - name: Install CPU torch
-        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-
+      # PyTorch's own index has CPU-only builds: ~200 MB instead of ~2 GB
       - name: Install package
-        run: pip install -e ".[demo,platform,dev]"
+        run: pip install -e ".[demo,platform,dev]" --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: Run tests
         run: pytest

@@ -56,6 +56,11 @@ def test_save_analysis_writes_frames_detections_and_events(tmp_path, monkeypatch
         assert con.execute("SELECT COUNT(*) FROM frame_results WHERE fcw_level = 'warning'").fetchone()[0] == 10
         assert [e['type'] for e in events] == ['FCW_WARNING']
         assert demo_storage.get_history()[0]['Warning'] == '33% of frames'
+        # A file from before 2026-12-23 holds the severities in capitals
+        con.execute('UPDATE events SET severity = upper(severity)')
+        con.commit()
+        demo_db.init_demo_db()
+        assert [e['Severity'] for e in demo_storage.get_video_events(vid)] == ['MEDIUM']
     finally:
         demo_db.engine.dispose()
         monkeypatch.delenv('DEMO_DB_PATH')

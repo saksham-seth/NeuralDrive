@@ -7,8 +7,6 @@ and an event row hold.
 """
 from __future__ import annotations
 
-from typing import Callable
-
 from sqlalchemy.orm import Session
 
 from api.models.detection import Detection
@@ -20,22 +18,18 @@ VEHICLE_CLASSES = ('car', 'truck', 'bus', 'motorcycle')
 
 
 def _r(v, nd):
-    return round(v, nd) if v is not None else None
+    """Rounded, as a plain float: psycopg2 writes a NumPy number into the SQL as "np.float64(..)"."""
+    return round(float(v), nd) if v is not None else None
 
 
-def write_results(db: Session, video_id: int, results: list[dict], src_fps: float, stride: int,
-                  on_frame: Callable[[int, int], None] | None = None) -> list[dict]:
+def write_results(db: Session, video_id: int, results: list[dict], src_fps: float, stride: int) -> list[dict]:
     """
     Add FrameResult, Detection and Event rows for `results` (the engine's
     per-frame dicts, in order) to the session; the caller commits. Frame i
-    is at time i * stride / src_fps. on_frame(i, n) is called before each
-    frame (progress reporting). Returns the detected events.
+    is at time i * stride / src_fps. Returns the detected events.
     """
     frame_records = []
-    n = len(results)
     for i, r in enumerate(results):
-        if on_frame is not None:
-            on_frame(i, n)
         ts = (i * stride) / max(src_fps, 1)
         detections = r.get('detections', [])
         n_vehicles = sum(1 for d in detections if d.get('class_name') in VEHICLE_CLASSES)
@@ -50,7 +44,7 @@ def write_results(db: Session, video_id: int, results: list[dict], src_fps: floa
         for det in detections:
             db.add(Detection(
                 frame_id=fr.id, class_name=det.get('class_name', ''),
-                confidence=round(det.get('confidence', 0), 4),
+                confidence=_r(det.get('confidence', 0), 4),
                 distance_m=_r(det.get('world_z'), 2), track_id=det.get('track_id'),
                 world_x=_r(det.get('world_x'), 3), world_z=_r(det.get('world_z'), 3)))
 
@@ -61,6 +55,6 @@ def write_results(db: Session, video_id: int, results: list[dict], src_fps: floa
     events = detect_events(frame_records)
     for ev in events:
         db.add(Event(video_id=video_id, event_type=ev['event_type'], severity=ev['severity'],
-                     start_s=ev['start_s'], end_s=ev['end_s'], peak_value=ev.get('peak_value'),
+                     start_s=ev['start_s'], end_s=ev['end_s'], peak_value=_r(ev.get('peak_value'), 3),
                      details=ev.get('details')))
     return events

@@ -186,6 +186,19 @@ for d in result["detections"]:
     print(d["class_name"], d["world_z"], d["range_interval_m"], d["ttc_s"])
 ```
 
+## Batch service
+
+[`platform/`](platform/README.md) runs the same pipeline as a service for many clips: a FastAPI server takes the
+uploads, a Celery worker processes them one at a time from a Redis queue, and Postgres stores every frame, object
+and warning. One command starts all of it, and a client sends a clip and prints what was found:
+
+```bash
+docker compose -f platform/docker-compose.yml up --build
+python platform/client.py demo/sample_clips/vid2.mp4     # in a second terminal; needs httpx
+```
+
+It is meant for your own machine and is separate from the live demo.
+
 ## Reproduce the results
 
 Every accuracy figure above comes from a script in [`scripts/`](scripts) whose output is saved in
@@ -203,7 +216,8 @@ python scripts/evaluate_nexar.py              # real crashes (after its --prepar
 python scripts/evaluate.py                    # detection and segmentation
 ```
 
-Tests run on every push: `pip install -e ".[demo,platform,dev]" && pytest`.
+Tests run on every push: `pip install -e ".[demo,platform,dev]" && pytest`. The batch
+service is also tested against a real Postgres, and its containers are built, started and sent a clip.
 
 ## Repository
 
@@ -214,8 +228,8 @@ Tests run on every push: `pip install -e ".[demo,platform,dev]" && pytest`.
 | `evaluation/`, `scripts/`, `results/` | Metrics, evaluation scripts and their saved outputs |
 | `training/`, `data/` | Training of the custom network, Cityscapes loading |
 | `demo/`, `visualization/` | Web app and rendering |
-| `platform/` | Batch-processing service |
-| `tests/` | Unit tests |
+| `platform/` | Batch service: API, worker, database, Docker files |
+| `tests/` | Tests |
 
 ## License
 

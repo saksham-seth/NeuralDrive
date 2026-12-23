@@ -1,4 +1,13 @@
+import os
+
 import pytest
+
+# Set before api.config is imported. The platform tests need no Redis; those in
+# test_platform_db.py run only if PLATFORM_TEST_DB names an empty Postgres database.
+os.environ['CELERY_BROKER_URL'] = 'memory://'
+os.environ['CELERY_RESULT_BACKEND'] = 'cache+memory://'
+if os.environ.get('PLATFORM_TEST_DB'):
+    os.environ['DATABASE_URL'] = os.environ['PLATFORM_TEST_DB']
 
 
 def make_frame(

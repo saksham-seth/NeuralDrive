@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import create_engine, event as sa_event
+from sqlalchemy import create_engine, event as sa_event, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -59,3 +59,5 @@ def init_demo_db() -> None:
         print(f"Demo database schema changed ({', '.join(stale)}): "
               f"moved the old file to {_DB_FILE}.old-schema")
     Base.metadata.create_all(engine)
+    with engine.begin() as con:        # files written before 2026-12-23 hold 'HIGH', not 'high'
+        con.execute(text("UPDATE events SET severity = lower(severity)"))

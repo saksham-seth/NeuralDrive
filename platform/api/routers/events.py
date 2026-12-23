@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from api.database import get_db
+from api.dependencies import MAX_INT, Skip, existing_video
 from api.models.event import Event, EventType, EventSeverity
+from api.models.video import Video
 from api.schemas.event import EventOut
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -10,10 +12,10 @@ router = APIRouter(prefix="/events", tags=["events"])
 
 @router.get("", response_model=list[EventOut])
 async def list_events(
-    video_id:   int | None        = Query(None, description="Filter by video ID"),
+    video_id:   int | None        = Query(None, ge=1, le=MAX_INT, description="Filter by video ID"),
     event_type: EventType | None  = Query(None, description="Filter by event type"),
     severity:   EventSeverity | None = Query(None, description="Filter by severity"),
-    skip:       int               = Query(0,  ge=0),
+    skip:       Skip              = 0,
     limit:      int               = Query(50, ge=1, le=200),
     db:         AsyncSession      = Depends(get_db),
 ):
@@ -25,7 +27,7 @@ async def list_events(
       GET /events?video_id=3&severity=high
       GET /events?event_type=PEDESTRIAN_ALERT&limit=10
     """
-    query = select(Event).order_by(Event.video_id, Event.start_s)
+    query = select(Event).order_by(Event.video_id, Event.start_s, Event.id)
 
     if video_id is not None:
         query = query.where(Event.video_id == video_id)
@@ -34,34 +36,15 @@ async def list_events(
     if severity is not None:
         query = query.where(Event.severity == severity)
 
-    query  = query.offset(skip).limit(limit)
-    result = await db.execute(query)
-    rows   = result.scalars().all()
-
-    # Compute duration_s for each event
-    out = []
-    for e in rows:
-        item = EventOut.model_validate(e)
-        item.duration_s = round(e.end_s - e.start_s, 2)
-        out.append(item)
-    return out
+    return (await db.execute(query.offset(skip).limit(limit))).scalars().all()
 
 
 @router.get("/videos/{video_id}", response_model=list[EventOut])
-async def get_video_events(
-    video_id: int,
-    db:       AsyncSession = Depends(get_db),
-):
+async def get_video_events(video: Video = Depends(existing_video), db: AsyncSession = Depends(get_db)):
     """All events for a specific video, in chronological order."""
     result = await db.execute(
         select(Event)
-        .where(Event.video_id == video_id)
-        .order_by(Event.start_s)
+        .where(Event.video_id == video.id)
+        .order_by(Event.start_s, Event.id)
     )
-    rows = result.scalars().all()
-    out  = []
-    for e in rows:
-        item = EventOut.model_validate(e)
-        item.duration_s = round(e.end_s - e.start_s, 2)
-        out.append(item)
-    return out
+    return result.scalars().all()

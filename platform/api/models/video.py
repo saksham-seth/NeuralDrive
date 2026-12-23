@@ -33,8 +33,8 @@ class Video(Base):
                                              nullable=False,
                                           )
     error_msg:    Mapped[str | None]     = mapped_column(String(1024), nullable=True)
-    created_at:   Mapped[datetime]       = mapped_column(DateTime, server_default=func.now())
-    processed_at: Mapped[datetime | None]= mapped_column(DateTime, nullable=True)
+    created_at:   Mapped[datetime]       = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at: Mapped[datetime | None]= mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships — loaded lazily (only fetched if accessed)
     frame_results: Mapped[list["FrameResult"]] = relationship(

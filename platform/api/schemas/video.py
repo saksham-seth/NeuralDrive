@@ -3,13 +3,6 @@ from pydantic import BaseModel, ConfigDict
 from api.models.video import VideoStatus
 
 
-class VideoCreate(BaseModel):
-    """Used internally after file upload — not a user-facing request body."""
-    filename: str
-    original_name: str
-    file_path: str
-
-
 class VideoSummary(BaseModel):
     """
     Returned in list endpoints — compact, no nested data.
@@ -49,7 +42,7 @@ class JobResponse(BaseModel):
 class JobStatus(BaseModel):
     """Returned by GET /jobs/{job_id}."""
     job_id:      str
-    status:      str         # Celery states: PENDING, STARTED, SUCCESS, FAILURE
-    video_id:    int | None
-    progress:    int | None  # 0-100 if worker reports progress
+    status:      VideoStatus
+    video_id:    int
+    progress:    int | None  # 0-100, None while it waits in the queue
     error:       str | None

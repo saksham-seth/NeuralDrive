@@ -1,5 +1,25 @@
 # Run from the repo root:  docker compose -f platform/docker-compose.yml up --build
-# Paths below are relative to this file (platform/).
+# Paths below are relative to this file (platform/). The ports are open on this
+# machine only: the API has no login.
+
+x-app: &app
+  image: neuraldrive-platform
+  build:
+    context: ..
+    dockerfile: platform/Dockerfile
+  restart: unless-stopped
+  # Inside the containers the database and the queue are called db and redis,
+  # whatever .env says for a run without Docker.
+  environment:
+    DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-localpassword}@db:5432/neuraldrive
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    UPLOADS_DIR: uploads
+  volumes:
+    - uploads:/app/uploads
+    - models:/root/.cache          # downloaded weights, about 400 MB, kept between runs
+
 services:
 
   db:
@@ -11,8 +31,6 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-localpassword}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d neuraldrive"]
       interval: 5s
@@ -22,8 +40,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -31,51 +47,42 @@ services:
       retries: 5
 
   api:
-    build: &build
-      context: ..
-      dockerfile: platform/Dockerfile
-    restart: unless-stopped
+    <<: *app
     command: >
       sh -c "alembic -c platform/alembic.ini upgrade head &&
              uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 2"
     ports:
-      - "8000:8000"
-    env_file: ../.env
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - ../uploads:/app/uploads
-      - ../checkpoints:/app/checkpoints
 
+  # Starts after the API, which creates the tables
   worker:
-    build: *build
-    restart: unless-stopped
+    <<: *app
     command: celery -A api.worker.celery_app worker --loglevel=info --concurrency=1
-    env_file: ../.env
     depends_on:
-      db:
+      api:
         condition: service_healthy
+
+  # Running and past jobs, retries and failures: http://localhost:5555
+  flower:
+    <<: *app
+    command: celery -A api.celery_app flower --port=5555
+    ports:
+      - "127.0.0.1:5555:5555"
+    depends_on:
       redis:
         condition: service_healthy
-    volumes:
-      - ../uploads:/app/uploads
-      - ../checkpoints:/app/checkpoints
-
-  flower:
-    build: *build
-    restart: unless-stopped
-    command: celery -A api.worker.celery_app flower --port=5555
-    ports:
-      - "5555:5555"
-    env_file: ../.env
-    depends_on:
-      - redis
-      - worker
-    # Flower shows: running tasks, task history, worker status,
-    # task retry counts, failure reasons. Useful for debugging slow jobs.
 
 volumes:
   pgdata:
+  uploads:
+  models:

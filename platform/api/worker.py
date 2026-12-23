@@ -7,26 +7,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
 
 from datetime import datetime, timezone
-from celery import Celery
+
+from billiard.exceptions import WorkerLostError
+from celery.signals import task_failure
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from api.celery_app import PROCESS_VIDEO, celery_app
 from api.config import settings
-from api.models.video import Video, VideoStatus
+from api.models import Video, VideoStatus
 from api.services.results_writer import write_results
-
-celery_app = Celery(
-    "neuraldrive",
-    broker=settings.celery_broker_url,
-    backend=settings.celery_result_backend,
-)
-celery_app.conf.update(
-    task_serializer   = "json",
-    result_serializer = "json",
-    accept_content    = ["json"],
-    task_track_started= True,
-    task_acks_late    = True,
-)
 
 _sync_url  = settings.database_url.replace("postgresql+asyncpg", "postgresql+psycopg2")
 _engine    = create_engine(_sync_url, pool_pre_ping=True)
@@ -44,62 +34,75 @@ def _get_drive_engine():
             "cuda" if torch.cuda.is_available()           else
             "cpu"
         )
-        checkpoint = os.environ.get("MODEL_PATH", "checkpoints/best_model.pt")
-        _drive_engine = DriveEngine(checkpoint_path=checkpoint, device=torch.device(device_str))
+        _drive_engine = DriveEngine(device=torch.device(device_str))
     return _drive_engine
 
 
-@celery_app.task(bind=True, name="process_video", max_retries=1)
+@celery_app.task(bind=True, name=PROCESS_VIDEO, max_retries=1)
 def process_video_task(self, video_id: int, file_path: str) -> dict:
     from inference.video import process_video, source_size
 
     with SyncSession() as db:
         video = db.get(Video, video_id)
-        if not video:
-            raise ValueError(f"Video {video_id} not found")
+        if video is None:                               # deleted while it waited
+            return {"video_id": video_id, "status": "deleted"}
+        if video.status == VideoStatus.COMPLETE:        # delivered twice by the queue
+            return {"video_id": video_id, "status": "complete"}
+        video.status = VideoStatus.PROCESSING
+        db.commit()
 
-        try:
-            video.status = VideoStatus.PROCESSING
-            db.commit()
+    def progress(done, total):
+        # Kept in the result store, where GET /jobs/{job_id} reads it. STARTED is
+        # a valid Celery state that the framework keeps until the task ends.
+        self.update_state(state='STARTED', meta={'progress': min(99, int(100 * done / total))})
 
-            engine  = _get_drive_engine()
-            results, src_fps, stride = process_video(file_path, engine)
+    try:
+        results, src_fps, stride = process_video(file_path, _get_drive_engine(), progress_callback=progress)
+        if not results:
+            raise FileNotFoundError(f"No frames in {file_path}")
 
-            if not results:
-                raise RuntimeError("Inference produced no results")
-
-            video.fps    = src_fps
+        with SyncSession() as db:
+            video = db.get(Video, video_id, with_for_update=True)
+            if video is None:                           # deleted while it was processed
+                return {"video_id": video_id, "status": "deleted"}
+            video.fps          = src_fps
             video.width, video.height = source_size(file_path)
-            video.duration_s = len(results) * stride / max(src_fps, 1)
-            db.flush()
-
-            def progress(i, n):
-                # Pushed to the result backend, so polling clients see real
-                # progress rather than a binary pending/complete. STARTED is a
-                # valid Celery state the framework keeps until the task ends.
-                self.update_state(state='STARTED', meta={
-                    'progress': int(100 * i / n), 'current_frame': i,
-                    'total_frames': n, 'video_id': video_id})
-
-            events = write_results(db, video_id, results, src_fps, stride, on_frame=progress)
-
+            video.duration_s   = len(results) * stride / max(src_fps, 1)
+            events = write_results(db, video_id, results, src_fps, stride)
             video.status       = VideoStatus.COMPLETE
             video.processed_at = datetime.now(timezone.utc)
             db.commit()
+    except FileNotFoundError:
+        raise                                           # the same again on a second try
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=10)         # raises exc itself after the last try
 
-            return {
-                "video_id"    : video_id,
-                "frames"      : len(results),
-                "events_found": len(events),
-                "status"      : "complete",
-            }
+    return {
+        "video_id"    : video_id,
+        "frames"      : len(results),
+        "events_found": len(events),
+        "status"      : "complete",
+    }
 
-        except Exception as exc:
-            db.rollback()
-            try:
-                video.status    = VideoStatus.FAILED
-                video.error_msg = str(exc)[:1000]
-                db.commit()
-            except Exception:
-                pass
-            raise self.retry(exc=exc, countdown=10) if self.request.retries < 1 else exc
+
+@task_failure.connect
+def mark_failed(sender=None, exception=None, args=None, **_):
+    """
+    Record a job that has failed for good. A signal rather than an `except` in the
+    task, because it also comes when the task's process was killed (out of memory,
+    say); the video would otherwise stay 'processing' for ever.
+    """
+    if getattr(sender, 'name', None) != PROCESS_VIDEO or not args:
+        return
+    if isinstance(exception, FileNotFoundError):
+        message = "The video could not be read."
+    elif isinstance(exception, WorkerLostError):
+        message = "The worker stopped while processing this video."
+    else:
+        message = f"Processing failed ({type(exception).__name__}). The worker's log has the details."
+    with SyncSession() as db:
+        video = db.get(Video, args[0])
+        if video is not None and video.status != VideoStatus.COMPLETE:
+            video.status    = VideoStatus.FAILED
+            video.error_msg = message
+            db.commit()
